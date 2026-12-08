@@ -63,6 +63,9 @@ async def test_tools_schemas_and_errors(tmp_path: Path) -> None:
         res = await client.call_tool("dataset_profile", {"dataset": "missing"})
         assert res.is_error
         assert "Unknown dataset" in res.content[0].text
+        res = await client.call_tool("models_catalog", {"tsk": "binary"})
+        assert res.is_error and "unknown argument(s) ['tsk']" in res.content[0].text
+        assert "optional ['task']" in res.content[0].text
         prompt = await client.get_prompt("research_session", {"objective": "Find churn drivers"})
         assert "Find churn drivers" in prompt.messages[0].content.text
         resource = await client.read_resource("hypotrek://protocol")

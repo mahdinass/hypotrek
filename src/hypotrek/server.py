@@ -25,9 +25,33 @@ READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=F
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 
 
+class _Server(MCPServer):
+    """Checks argument names before the SDK does, so that a misspelt optional argument is an
+    error rather than silently ignored, and the error lists what the tool accepts."""
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        tool = self._tool_manager.get_tool(name)
+        if tool is not None:
+            props = tool.parameters.get("properties", {})
+            required = [k for k in tool.parameters.get("required", []) if k != "ctx"]
+            missing = [k for k in required if k not in arguments]
+            unknown = [k for k in arguments if k not in props]
+            if missing or unknown:
+                parts = []
+                if missing:
+                    parts.append(f"missing required argument(s) {missing}")
+                if unknown:
+                    parts.append(f"unknown argument(s) {unknown}")
+                optional = [k for k in props if k not in required and k != "ctx"]
+                raise ToolError(
+                    f"{name}: {'; '.join(parts)}. It takes required {required} and optional {optional}."
+                )
+        return await super().call_tool(name, arguments, context)
+
+
 def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPServer:
     """Create the MCP server bound to one lab directory."""
-    mcp = MCPServer(
+    mcp = _Server(
         name="hypotrek",
         title="HypoTrek research lab",
         description="Hypothesis-driven, reproducible machine learning research for AI agents.",
