@@ -75,7 +75,10 @@ def _package_versions() -> dict[str, str]:
     return out
 
 
-def _kill_tree(proc: subprocess.Popen[bytes]) -> None:
+def _kill_tree(proc: subprocess.Popen[bytes], container: str | None = None) -> None:
+    if container:
+        # Killing the docker client does not stop the container.
+        subprocess.run(["docker", "rm", "-f", container], capture_output=True, check=False)
     if proc.poll() is not None:
         return
     if sys.platform == "win32":
@@ -125,6 +128,61 @@ class _Timeout(Exception):
     pass
 
 
+DEFAULT_DOCKER_IMAGE = "hypotrek-sandbox:latest"
+
+
+def docker_command(
+    lab: Lab, io_dir: Path, env: dict[str, str], threads: int, memory_limit: int, name: str
+) -> list[str]:
+    """Run the sandbox in a container with no network, a read-only root filesystem, and only the
+    run's own I/O directory mounted. Needs an image with HypoTrek installed (docker/Dockerfile)."""
+    docker = shutil.which("docker")
+    if docker is None:
+        raise HypoTrekError("sandbox_backend is 'docker' but the docker command was not found.")
+    image = lab.settings.get("docker_image", DEFAULT_DOCKER_IMAGE)
+    cmd = [
+        docker,
+        "run",
+        "--rm",
+        "--name",
+        name,
+        "--network",
+        "none",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:rw,size=1g",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--pids-limit",
+        "512",
+        "--cpus",
+        str(threads),
+        "-v",
+        f"{io_dir.resolve()}:/io:rw",
+        "-w",
+        "/io",
+    ]
+    if memory_limit:
+        cmd += ["--memory", f"{memory_limit // 2**20}m"]
+    if hasattr(os, "getuid"):
+        cmd += ["--user", f"{os.getuid()}:{os.getgid()}"]
+    for k in (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "LOKY_MAX_CPU_COUNT",
+        "PYTHONHASHSEED",
+        "PYTHONDONTWRITEBYTECODE",
+        "HYPOTREK_SANDBOX",
+    ):
+        if k in env:
+            cmd += ["-e", f"{k}={env[k]}"]
+    cmd += ["-e", "HOME=/tmp", "-e", "MPLCONFIGDIR=/tmp", image, "python", "-m", "hypotrek.sandbox", "/io"]
+    return cmd
+
+
 def _run_sandbox(
     lab: Lab, io_dir: Path, payload: dict[str, Any], timeout: float, cancel_check: Any
 ) -> tuple[float, dict[str, Any]]:
@@ -138,7 +196,16 @@ def _run_sandbox(
     memory_limit = int(limit_mb) * 2**20 if limit_mb else 0
     env = sandbox_env(io_dir, threads, int(payload["seed"]))
     log_path = io_dir.parent / "sandbox.log"
-    cmd = [sys.executable, "-m", "hypotrek.sandbox", str(io_dir)]
+    backend = lab.settings.get("sandbox_backend", "process")
+    container = None
+    if backend == "docker":
+        container = f"hypotrek-{io_dir.parent.name}-{io_dir.name}-{os.getpid()}"[:120]
+        cmd = docker_command(lab, io_dir, env, threads, memory_limit, container)
+        memory_limit = 0  # enforced by the container runtime instead
+    elif backend == "process":
+        cmd = [sys.executable, "-m", "hypotrek.sandbox", str(io_dir)]
+    else:
+        raise HypoTrekError(f"Unknown sandbox_backend '{backend}' in lab.json (use 'process' or 'docker').")
     t0 = time.perf_counter()
     with open(log_path, "wb") as log:
         kwargs: dict[str, Any] = {
@@ -158,7 +225,7 @@ def _run_sandbox(
         while proc.poll() is None:
             elapsed = time.perf_counter() - t0
             if elapsed > timeout:
-                _kill_tree(proc)
+                _kill_tree(proc, container)
                 raise _Timeout(f"Run exceeded its {timeout:.0f} s timeout and was stopped.")
             rss = 0
             if elapsed - last_mem >= 1.0:
@@ -176,7 +243,7 @@ def _run_sandbox(
             if elapsed - last_check > 2.0:
                 last_check = elapsed
                 if cancel_check():
-                    _kill_tree(proc)
+                    _kill_tree(proc, container)
                     raise _Cancelled()
             time.sleep(0.2)
     seconds = time.perf_counter() - t0
@@ -219,7 +286,8 @@ def _model_payload(lab: Lab, spec: dict[str, Any], io_dir: Path) -> dict[str, An
     io_dir.mkdir(parents=True, exist_ok=True)
     dst = io_dir / "user_model.py"
     shutil.copyfile(src, dst)
-    return {"kind": "code", "path": str(dst), "params": m.get("params", {})}
+    # Relative to the sandbox's working directory, so it also resolves inside a container.
+    return {"kind": "code", "path": dst.name, "params": m.get("params", {})}
 
 
 def _verify_dataset(lab: Lab, ds: dict[str, Any]) -> None:

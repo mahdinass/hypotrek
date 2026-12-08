@@ -1751,7 +1751,7 @@ class Lab:
         try:
             payload = worker.model_payload_base(self, ds, spec, io_dir)
             if man["model"]["kind"] == "code":
-                payload["model"]["path"] = str(io_dir / "user_model.py")
+                payload["model"]["path"] = "user_model.py"
             payload["mode"] = "predict"
             payload["jobs"] = [{"X_eval": X.reset_index(drop=True)}]
             shutil.copyfile(mdir / "model.pkl", io_dir / "model.pkl")
