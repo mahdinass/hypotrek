@@ -128,4 +128,10 @@ task.
 
 ## Deviations
 
-None yet.
+1. **Subscription limit during the first launch (2026-12-08).** Ten Claude Code sessions stopped
+   within seconds because the subscription's five-hour usage limit was reached; their transcripts
+   contain only the limit message. They were not attempts by the agent, so they were set aside
+   (not deleted) and rerun after the limit reset. Three Codex sessions that were interrupted when
+   the run was stopped were set aside and rerun in the same way. `orchestrate.py` now detects this
+   message, sets the session aside and stops, instead of recording it as a failure. The rerun used
+   two parallel sessions instead of three to stay within the limit.

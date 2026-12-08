@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -22,6 +24,8 @@ from common import AGENTS, CONDITIONS, SEEDS, TASK_IDS, bench_root, session_dir
 from run_session import hypotrek_python
 
 HERE = Path(__file__).resolve().parent
+RATE_LIMIT = re.compile(r"hit your [\w -]*limit|usage limit|rate limit reached", re.IGNORECASE)
+STOP = threading.Event()
 
 
 def plan(agents: list[str]) -> list[dict]:
@@ -43,7 +47,7 @@ def sid(item: dict) -> str:
 def worker(queue: list[dict], lock: threading.Lock, log: Path) -> None:
     while True:
         with lock:
-            if not queue:
+            if not queue or STOP.is_set():
                 return
             item = queue.pop(0)
         s = sid(item)
@@ -67,6 +71,16 @@ def worker(queue: list[dict], lock: threading.Lock, log: Path) -> None:
             check=False,
             capture_output=True,
         )
+        transcript = session_dir(s) / "transcript.jsonl"
+        if transcript.exists() and RATE_LIMIT.search(transcript.read_text(encoding="utf-8", errors="replace")):
+            # The subscription ran out: this is not an attempt by the agent. Set it aside, stop.
+            dest = bench_root() / "quarantine_ratelimit" / s
+            dest.parent.mkdir(exist_ok=True)
+            shutil.move(str(session_dir(s)), str(dest))
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%H:%M:%S')} rate limit in {s}; set aside, worker stopping\n")
+            STOP.set()
+            return
         score = subprocess.run(
             [str(hypotrek_python()), "score.py", s], cwd=HERE, check=False, capture_output=True, text=True
         )
