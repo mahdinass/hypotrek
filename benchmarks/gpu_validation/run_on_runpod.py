@@ -112,7 +112,7 @@ def sh(pod: str, command: str, timeout: int = 25) -> dict:
 
 def background(pod: str, command: str, log: str, limit_s: float) -> dict:
     """Start a long command, then poll until its exit-code file appears."""
-    sh(pod, f"nohup sh -c {shlex.quote(command + f' > {log} 2>&1; echo $? > {log}.exit')} >/dev/null 2>&1 &")
+    sh(pod, f"nohup sh -c {shlex.quote(f'( {command} ) > {log} 2>&1; echo $? > {log}.exit')} >/dev/null 2>&1 &")
     t0 = time.time()
     while time.time() - t0 < limit_s:
         time.sleep(20)
@@ -198,8 +198,13 @@ def main() -> None:
             time.sleep(15)
         print(sh(pod, "nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv")["stdout"])
         setup = (
-            f"cd /root && git clone -q {REPO} hypotrek && cd hypotrek && git checkout -q {args.commit} && "
-            "pip install -q . pytest pytest-timeout && python -c 'import hypotrek,torch;print(hypotrek.__version__, torch.__version__)'"
+            # A tarball through Python, so the image needs neither git nor curl.
+            "command -v python >/dev/null || ln -s \"$(command -v python3)\" /usr/local/bin/python; "
+            "export PIP_BREAK_SYSTEM_PACKAGES=1; which python; python --version; "
+            "cd /root && python -c \"import urllib.request as u; "
+            f"u.urlretrieve('{REPO.replace('github.com', 'codeload.github.com')}/tar.gz/{args.commit}', 'src.tgz')\" && "
+            "mkdir hypotrek && tar xzf src.tgz -C hypotrek --strip-components 1 && cd hypotrek && "
+            "python -m pip install -q . pytest pytest-timeout && python -c 'import hypotrek,torch;print(hypotrek.__version__, torch.__version__)'"
         )
         r = background(pod, setup, "/root/setup.log", limit_s - (time.time() - started))
         print("setup exit", r["exit"], r["log"][-500:])
