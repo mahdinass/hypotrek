@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.python-version
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# HypoTrek labs and local data (never commit research data or keys)
+.hypotrek/
+*.key
+*.holdout.enc
+examples/output/
+
+# Local configuration and secrets
+.env
+.env.*
+.mcp.local.json
+.claude/settings.local.json
+.codex/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
