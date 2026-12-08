@@ -86,8 +86,8 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
     ) -> dict[str, Any]:
         """List built-in model families, their key parameters, and preprocessing options.
 
-        For anything not in the catalog (custom architectures, feature pipelines, PyTorch via a
-        scikit-learn wrapper), use code mode in experiment_run.
+        For anything not in the catalog (custom estimators, feature pipelines, or any scikit-learn
+        compatible model installed in the lab's Python environment), use code mode in experiment_run.
         """
         return {
             "models": models.catalog_view(task),

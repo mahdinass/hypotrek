@@ -17,8 +17,8 @@ Call this at the start of every session to resume previous work: everything a pa
 
 List built-in model families, their key parameters, and preprocessing options.
 
-For anything not in the catalog (custom architectures, feature pipelines, PyTorch via a
-scikit-learn wrapper), use code mode in experiment_run.
+For anything not in the catalog (custom estimators, feature pipelines, or any scikit-learn
+compatible model installed in the lab's Python environment), use code mode in experiment_run.
 
 | parameter | type | required | description |
 |---|---|---|---|

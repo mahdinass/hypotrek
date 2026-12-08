@@ -36,7 +36,7 @@ infrastructure:
 | Risk | What HypoTrek does |
 |---|---|
 | **Test-set overfitting** | The holdout is split off at registration, encrypted at rest, and reachable only through `holdout_evaluate`, which is budgeted (2 per study by default) and logged with a justification. |
-| **Data leakage** | Preprocessing is fitted inside each training fold. Registration flags identifier columns, single features with suspiciously high predictive power, and rows duplicated across the split. Runs that use flagged columns are marked everywhere. |
+| **Data leakage** | Preprocessing is fitted inside each training fold. Registration flags identifier columns, single features with suspiciously high predictive power, and rows duplicated across the split. Runs that use flagged columns are marked everywhere and ranked below all other runs. |
 | **Fabricated or misreported results** | Experiment code runs in a sandbox subprocess that receives evaluation rows *without labels* and returns predictions. HypoTrek computes every metric, signs it, and reports it. The agent cannot write a number into the ledger. |
 | **Unfair comparisons** | Every run on a dataset uses the same frozen folds. `runs_compare` and `hypothesis_conclude` use a paired, Nadeau-Bengio corrected t-test, and the report applies a Holm correction across all hypothesis tests. |
 | **HARKing and p-hacking** | Hypotheses are registered with a direction and minimum effect *before* the runs that test them. The verdict comes from the confidence interval; overriding it needs a written reason, and post-hoc conclusions are flagged. The primary metric is fixed when the study is created. |
@@ -81,6 +81,9 @@ command = "hypotrek"
 args = ["serve"]
 tool_timeout_sec = 120
 ```
+
+Any other MCP client can launch `hypotrek serve` over stdio the same way. `hypotrek serve --transport http`
+serves streamable HTTP on `127.0.0.1:8765` instead; it has no authentication, so keep it on localhost.
 
 `hypotrek setup claude` and `hypotrek setup codex` print the exact commands for your machine. Details,
 project-scoped configs, and troubleshooting: [Claude Code guide](docs/integrations/claude-code.md),
@@ -129,9 +132,8 @@ uv run python examples/scripted_study.py
 - **Declarative models:** dummy, linear/logistic, k-NN, SVM, decision tree, random forest, extra trees,
   histogram gradient boosting, gradient boosting, MLP, naive Bayes, and optionally XGBoost and LightGBM,
   with configurable preprocessing and row-wise derived features.
-- **Code mode:** any Python that defines `build_model(params, schema)` and returns a scikit-learn
-  compatible estimator, including PyTorch models behind a scikit-learn wrapper. See
-  [`examples/custom_model.py`](examples/custom_model.py).
+- **Code mode:** any Python file that defines `build_model(params, schema)` and returns a
+  scikit-learn compatible estimator. See [`examples/custom_model.py`](examples/custom_model.py).
 - **Diagnostics:** confusion and largest errors, performance by feature slice, calibration (ECE),
   permutation importance, prediction instability across CV repeats, fold variance.
 

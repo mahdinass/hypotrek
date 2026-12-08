@@ -48,7 +48,7 @@ async def finish(client: Client, run_id: str) -> dict[str, Any]:
 
 def auc(out: dict[str, Any]) -> str:
     m = out["metrics"]["roc_auc"]
-    return f"{m['mean']:.4f} ± {m['std']:.4f}"
+    return f"{m['mean']:.4f} +/- {m['std']:.4f}"
 
 
 async def main() -> None:
@@ -62,7 +62,7 @@ async def main() -> None:
         print("1. Register and profile the data")
         reg = await call(c, "dataset_register", name="churn", source="synthetic:churn")
         for w in reg["warnings"]:
-            print(f"   warning [{w['severity']}] {w['type']}: {w.get('column', '')}")
+            print(f"   warning [{w['severity']}] {w['type']}: {w.get('column') or w['detail']}")
         prof = await call(c, "dataset_profile", dataset="churn", columns=["tenure_months", "contract"])
         tenure = prof["column_analysis"][0]["groups"]
         print("   churn rate by tenure bin:", [g.get("rate_1") for g in tenure])
@@ -87,7 +87,9 @@ async def main() -> None:
 
         print("2. Baselines (leak excluded)")
         leak_free = {"exclude_features": [LEAK]}
-        dummy = await call(c, "experiment_run", study_id=sid, name="prior", model="dummy", role="baseline")
+        dummy = await call(
+            c, "experiment_run", study_id=sid, name="prior", model="dummy", role="baseline", **leak_free
+        )
         linear = await call(
             c, "experiment_run", study_id=sid, name="logistic", model="linear", role="baseline", **leak_free
         )
@@ -104,7 +106,7 @@ async def main() -> None:
             study_id=sid,
             statement="Adding a support_calls x month-to-month interaction improves the logistic model's ROC AUC",
             rationale="Support calls should matter more when customers can leave without penalty.",
-            min_effect=0.005,
+            min_effect=0.002,
         )
         h_tenure = await call(
             c,
@@ -123,11 +125,11 @@ async def main() -> None:
             min_effect=0.0,
         )
         code = (Path(__file__).parent / "custom_model.py").read_text(encoding="utf-8")
-        both = await call(
+        interact = await call(
             c,
             "experiment_run",
             study_id=sid,
-            name="logistic + interaction + log tenure (code mode)",
+            name="logistic + calls x month-to-month (code mode)",
             code=code,
             role="candidate",
             hypothesis_id=h_interact["hypothesis_id"],
@@ -155,11 +157,11 @@ async def main() -> None:
             hypothesis_id=h_trees["hypothesis_id"],
             **leak_free,
         )
-        both_o, tenure_o, hgb_o = [await finish(c, r["run_id"]) for r in (both, tenure_run, hgb)]
-        print(f"   code-mode model {auc(both_o)} | log tenure {auc(tenure_o)} | boosting {auc(hgb_o)}")
+        interact_o, tenure_o, hgb_o = [await finish(c, r["run_id"]) for r in (interact, tenure_run, hgb)]
+        print(f"   interaction {auc(interact_o)} | log tenure {auc(tenure_o)} | boosting {auc(hgb_o)}")
 
         print("4. Conclusions from paired tests over identical folds")
-        for h, cand in ((h_interact, both_o), (h_tenure, tenure_o), (h_trees, hgb_o)):
+        for h, cand in ((h_interact, interact_o), (h_tenure, tenure_o), (h_trees, hgb_o)):
             v = await call(
                 c,
                 "hypothesis_conclude",
@@ -172,9 +174,10 @@ async def main() -> None:
             print(f"   {h['hypothesis_id']}: {v['verdict']:<12} CI [{t['ci_low']:+.4f}, {t['ci_high']:+.4f}]")
 
         status = await call(c, "study_status", study_id=sid)
-        best = status["leaderboard"][0]
-        best_clean = next(r for r in status["leaderboard"] if r["run_id"] != leaky_o["run_id"])
-        print(f"   leaderboard top: {best['name']} ({best['roc_auc']})")
+        best_clean = status["leaderboard"][0]
+        flagged = [r["name"] for r in status["leaderboard"] if "warning" in r]
+        print(f"   leaderboard top: {best_clean['name']} ({auc(await finish(c, best_clean['run_id']))})")
+        print(f"   ranked last because they use flagged columns: {flagged}")
 
         print("5. Diagnose the best leak-free model")
         slices = await call(c, "run_diagnose", run_id=best_clean["run_id"], analysis="slices")

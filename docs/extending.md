@@ -15,9 +15,11 @@ def build_model(params, schema):
     return HistGradientBoostingClassifier(learning_rate=params.get("lr", 0.1), random_state=schema["seed"])
 ```
 
-Classification estimators should implement `predict_proba`. Deep learning models work through a
-scikit-learn wrapper (for example skorch for PyTorch). The code is stored content-addressed in the lab,
-so every run records exactly which code produced it.
+Classification estimators should implement `predict_proba`. Code runs in the same Python environment
+as HypoTrek, so any library installed there can be used. Deep learning frameworks should work through a
+scikit-learn compatible wrapper (for example skorch for PyTorch), but this path is not yet covered by
+tests or examples. The code is stored content-addressed in the lab, so every run records exactly which
+code produced it.
 
 ## Add a model to the catalog
 
@@ -67,8 +69,9 @@ description that tells an agent when to use the tool. Then regenerate the refere
 uv run python scripts/generate_tool_docs.py
 ```
 
-## Roadmap ideas
+## Roadmap (not yet implemented)
 
+- Tested deep learning (PyTorch) examples and GPU-aware scheduling
 - Container execution backend for stronger isolation
 - Hyperparameter search as a budgeted experiment type (for example via Optuna)
 - Export of runs and reports to MLflow
