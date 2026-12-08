@@ -1,0 +1,46 @@
+name: Release
+
+# Builds and checks the distribution for every published GitHub release. Uploading to PyPI
+# uses trusted publishing and only runs once the repository variable PYPI_PUBLISH is "true",
+# which is set after the project's trusted publisher has been configured on pypi.org.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv build
+      - name: Check metadata and README rendering
+        run: uvx twine check --strict dist/*
+      - name: Version matches the tag
+        if: github.event_name == 'release'
+        run: |
+          version=$(uvx --from build python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          test "v$version" = "${GITHUB_REF_NAME}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    if: vars.PYPI_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
