@@ -201,11 +201,12 @@ def main() -> None:
         setup = (
             # A tarball through Python, so the image needs neither git nor curl.
             "command -v python >/dev/null || ln -s \"$(command -v python3)\" /usr/local/bin/python; "
-            "export PIP_BREAK_SYSTEM_PACKAGES=1; which python; python --version; "
+            # A venv that still sees the image's torch, so pip never touches Debian's packages.
+            "python -m venv --system-site-packages /root/venv && PY=/root/venv/bin/python && $PY --version && "
             "cd /root && python -c \"import urllib.request as u; "
             f"u.urlretrieve('{REPO.replace('github.com', 'codeload.github.com')}/tar.gz/{args.commit}', 'src.tgz')\" && "
             "mkdir hypotrek && tar xzf src.tgz -C hypotrek --strip-components 1 && cd hypotrek && "
-            "python -m pip install -q . pytest pytest-timeout && python -c 'import hypotrek,torch;print(hypotrek.__version__, torch.__version__)'"
+            "$PY -m pip install -q . pytest pytest-timeout && $PY -c 'import hypotrek,torch;print(hypotrek.__version__, torch.__version__)'"
         )
         r = background(pod, setup, "/root/setup.log", limit_s - (time.time() - started))
         (out / "setup.log").write_text(r["log"], encoding="utf-8")
@@ -214,7 +215,7 @@ def main() -> None:
             raise SystemExit("setup failed")
         tests = background(
             pod,
-            "cd /root/hypotrek && python -m pytest -q tests/test_torch.py -p no:cacheprovider",
+            "cd /root/hypotrek && /root/venv/bin/python -m pytest -q tests/test_torch.py -p no:cacheprovider",
             "/root/tests.log",
             limit_s - (time.time() - started),
         )
@@ -222,7 +223,7 @@ def main() -> None:
         print("tests exit", tests["exit"], tests["log"][-400:])
         val = background(
             pod,
-            "cd /root/hypotrek && python benchmarks/gpu_validation/validate_gpu.py --out /root/gpu_results.json",
+            "cd /root/hypotrek && /root/venv/bin/python benchmarks/gpu_validation/validate_gpu.py --out /root/gpu_results.json",
             "/root/validate.log",
             limit_s - (time.time() - started),
         )
