@@ -224,3 +224,31 @@ def test_export_predict_and_audit(lab: Lab, tmp_path: Path) -> None:
     assert 0.5 < sb["selection_corrected_score"] <= 1.0
     assert lab.verify()["ok"]
     assert "Audit of conclusions" in lab.report(sid)["markdown"]
+
+
+def test_adversarial_dataset_is_flagged(offline_lab: Lab, tmp_path: Path) -> None:
+    """Near-duplicate rows, an unsplit date column, repeated entities and a post-outcome column."""
+    rng = np.random.default_rng(3)
+    rows = []
+    for e in range(100):
+        age, weight, effect = int(rng.integers(20, 80)), rng.normal(70, 10), rng.normal(0, 2)
+        for _ in range(4):
+            marker = rng.normal()
+            y = int(rng.random() < 1 / (1 + np.exp(-(effect + marker))))
+            rows.append({"entity": f"E{e:03d}", "age": age, "weight": weight, "marker": marker, "y": y})
+    base = pd.DataFrame(rows)
+    days = pd.to_timedelta(rng.integers(0, 365, len(base)), unit="D")
+    base["visit_date"] = (pd.Timestamp("2024-01-01") + days).strftime("%Y-%m-%d")
+    base["followup_flag"] = np.where(rng.random(len(base)) < 0.95, base["y"], 1 - base["y"])
+    twin = base.copy()  # every visit recorded twice, the second time with a rounding difference
+    twin["marker"] *= 1 + rng.normal(0, 1e-7, size=len(twin))
+    df = pd.concat([base, twin], ignore_index=True)
+    src = tmp_path / "adv.csv"
+    df.to_csv(src, index=False)
+    reg = offline_lab.register_dataset("adv", str(src), target="y", folds=3, repeats=1)
+    types = {w["type"] for w in reg["warnings"]}
+    assert "duplicate_feature_rows" in types, reg["warnings"]
+    assert "time_column_not_set" in types
+    assert "repeated_entities" in types
+    leaks = [w for w in reg["warnings"] if w["type"] == "possible_target_leakage"]
+    assert any(w["column"] == "followup_flag" for w in leaks)

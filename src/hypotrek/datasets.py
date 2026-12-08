@@ -352,6 +352,40 @@ def cross_split_duplicates(dev: pd.DataFrame, hold: pd.DataFrame, cols: list[str
     return int(sum(h in hd for h in hh.tolist()))
 
 
+def duplicate_feature_rows(df: pd.DataFrame, cols: list[str], digits: int = 4) -> dict[str, int]:
+    """Rows whose features repeat another row exactly, or after rounding numbers to ``digits``
+    significant digits. Random CV splits put such twins on both sides of a fold, so the model is
+    partly scored on rows it has already seen."""
+    if not cols or len(df) < 2:
+        return {"exact": 0, "near": 0}
+    exact = int(pd.util.hash_pandas_object(df[cols], index=False).duplicated(keep=False).sum())
+    rounded = df[cols].copy()
+    for c in cols:
+        if pd.api.types.is_numeric_dtype(rounded[c]) and not pd.api.types.is_bool_dtype(rounded[c]):
+            v = rounded[c].astype(float)
+            mag = np.floor(np.log10(np.abs(v.where(v != 0)))).fillna(0)
+            scale = 10.0 ** (digits - 1 - mag)
+            rounded[c] = np.round(v * scale) / scale
+    near = int(pd.util.hash_pandas_object(rounded, index=False).duplicated(keep=False).sum())
+    return {"exact": exact, "near": near}
+
+
+def time_like_columns(df: pd.DataFrame, exclude: list[str]) -> list[str]:
+    """Columns that hold dates or times (as datetimes or as parseable text)."""
+    out = []
+    for c in df.columns:
+        if c in exclude:
+            continue
+        s = df[c]
+        if column_kind(s) == "datetime":
+            out.append(c)
+        elif not pd.api.types.is_numeric_dtype(s) and s.notna().any():
+            sample = s.dropna().astype(str).head(200)
+            if sample.str.match(r"^\d{4}-\d{2}-\d{2}").mean() > 0.9:
+                out.append(c)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Profiling and leakage scanning (development split only)
 # ---------------------------------------------------------------------------

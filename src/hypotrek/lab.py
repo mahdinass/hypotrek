@@ -288,6 +288,36 @@ class Lab:
                     "holdout scores may be optimistic. Consider group_column if rows belong to entities.",
                 }
             )
+        continuous = [c for c in feats if pd.api.types.is_numeric_dtype(dev[c]) and dev[c].nunique() > 50]
+        # Only meaningful when rows have continuous features: discrete data repeats by nature.
+        twins = (
+            datasets.duplicate_feature_rows(dev, feats) if len(continuous) >= 2 else {"exact": 0, "near": 0}
+        )
+        if twins["near"] >= max(5, 0.01 * len(dev)) and not group_column:
+            warnings_list.append(
+                {
+                    "type": "duplicate_feature_rows",
+                    "severity": "high" if twins["near"] >= 0.05 * len(dev) else "medium",
+                    "detail": f"{twins['exact']} development rows repeat another row's features exactly and "
+                    f"{twins['near']} do so after rounding numbers to 4 significant digits. Random CV folds "
+                    "put such twins in both training and validation, which inflates scores. Find out why "
+                    "they repeat; if they belong to the same entity, register again with group_column.",
+                }
+            )
+        if not time_column:
+            times = datasets.time_like_columns(dev, exclude=[target])
+            if times:
+                warnings_list.append(
+                    {
+                        "type": "time_column_not_set",
+                        "columns": times,
+                        "severity": "medium",
+                        "detail": f"{times} hold dates or times, but splits are random. If the model will "
+                        "predict future rows, register again with time_column so that validation rows "
+                        "always come after training rows; otherwise scores can use information from the "
+                        "future.",
+                    }
+                )
         if not group_column:
             for ent in datasets.entity_columns(dev, target, exclude=[*ids, *(drop_columns or [])]):
                 warnings_list.append(
