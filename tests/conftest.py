@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import pytest
+
+from hypotrek.lab import Lab
+
+
+@pytest.fixture(autouse=True)
+def _isolated_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keys and labs never touch the real home directory during tests."""
+    monkeypatch.setenv("HYPOTREK_HOME", str(tmp_path_factory.mktemp("home")))
+    monkeypatch.delenv("HYPOTREK_LAB", raising=False)
+    monkeypatch.delenv("HYPOTREK_ACTOR", raising=False)
+
+
+def make_lab(path: Path, concurrency: int = 6) -> Lab:
+    lab = Lab.open(path, actor="tester")
+    lab.config["settings"]["max_concurrent_runs"] = concurrency
+    lab.config["settings"]["threads_per_run"] = 1
+    lab.paths.config.write_text(json.dumps(lab.config), encoding="utf-8")
+    return lab
+
+
+@pytest.fixture
+def lab(tmp_path: Path) -> Lab:
+    return make_lab(tmp_path / "lab")
+
+
+@pytest.fixture
+def offline_lab(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> Lab:
+    """A lab whose experiment launches do not start worker processes."""
+    monkeypatch.setattr(lab, "_spawn_worker", lambda kind, entity_id: None)
+    return lab
+
+
+def wait_done(lab: Lab, run_id: str, timeout: float = 600) -> dict:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        out = lab.run_status(run_id, wait_seconds=20)
+        if out["status"] not in ("queued", "running"):
+            return out
+    raise AssertionError(f"{run_id} did not finish within {timeout}s")
