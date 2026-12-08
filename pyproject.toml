@@ -36,6 +36,9 @@ dependencies = [
 
 [project.optional-dependencies]
 boosting = ["xgboost>=2.0", "lightgbm>=4.3"]
+torch = [
+    "torch>=2.4",
+]
 
 [project.scripts]
 hypotrek = "hypotrek.cli:main"

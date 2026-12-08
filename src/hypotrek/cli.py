@@ -68,7 +68,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             print(f"  {pkg:<14} MISSING")
     optional = [m.name for m in CATALOG.values() if m.requires and not available(m)]
     if optional:
-        print(f"  optional models not installed: {', '.join(optional)} (pip install 'hypotrek[boosting]')")
+        extras = sorted({"torch" if m == "torch_mlp" else "boosting" for m in optional})
+        print(f"  optional models not installed: {', '.join(optional)} (extras: {', '.join(extras)})")
+    from hypotrek.lab import compute_report
+
+    compute = compute_report()
+    if compute.get("torch"):
+        gpus = ", ".join(g["name"] for g in compute["gpus"]) or "none"
+        print(
+            f"  torch          {compute['torch']}  default device {compute['default_device']}  GPUs: {gpus}"
+        )
     for client in ("claude", "codex"):
         print(f"  {client:<14} {'found' if shutil.which(client) else 'not on PATH'}")
     from hypotrek.paths import resolve_lab_root

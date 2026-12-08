@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import importlib.util
 import json
 import math
 import os
@@ -86,6 +87,19 @@ _ALLOWED_EXPR_NODES = (
     ast.BitAnd,
     ast.BitOr,
 )
+
+
+def compute_report() -> dict[str, Any]:
+    """CPU threads, and what PyTorch can see when it is installed (GPUs, MPS)."""
+    out: dict[str, Any] = {"cpu_threads": os.cpu_count()}
+    if importlib.util.find_spec("torch") is None:
+        out["torch"] = None
+        out["note"] = "PyTorch is not installed; neural networks are limited to the sklearn 'mlp' model."
+    else:
+        from hypotrek.torch_models import device_report
+
+        out.update(device_report())
+    return out
 
 
 class Lab:
@@ -763,6 +777,7 @@ class Lab:
             "studies": st,
             "active_runs": [self._run_summary(r) for r in active],
             "concurrency": self.settings,
+            "compute": compute_report(),
         }
         if not ds:
             out["getting_started"] = (

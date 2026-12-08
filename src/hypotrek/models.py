@@ -187,6 +187,27 @@ CATALOG: dict[str, ModelInfo] = {
             },
             requires="lightgbm",
         ),
+        ModelInfo(
+            "torch_mlp",
+            ALL,
+            "hypotrek.torch_models:TorchMLPClassifier",
+            "hypotrek.torch_models:TorchMLPRegressor",
+            "PyTorch feed-forward network (optional extra). Uses a GPU when one is visible. Early stopping "
+            "uses a split of each training fold. For custom architectures use code mode with "
+            "hypotrek.torch_models.TorchClassifier / TorchRegressor.",
+            {
+                "hidden_sizes": "e.g. [128, 64]",
+                "dropout": "dropout rate",
+                "learning_rate": "AdamW step size",
+                "weight_decay": "AdamW weight decay",
+                "batch_size": "rows per step",
+                "max_epochs": "epoch limit",
+                "patience": "early-stopping patience (epochs)",
+                "device": "auto | cpu | cuda | mps",
+            },
+            requires="torch",
+            scale_sensitive=True,
+        ),
     ]
 }
 
@@ -198,6 +219,9 @@ PREPROCESSING_DEFAULTS: dict[str, Any] = {
     "polynomial_degree": 1,  # 1 or 2 (interaction terms on numeric features)
     "min_category_frequency": None,  # rare-category grouping for one-hot
 }
+
+
+_EXTRA = {"xgboost": "boosting", "lightgbm": "boosting", "torch": "torch"}
 
 
 def available(info: ModelInfo) -> bool:
@@ -216,7 +240,11 @@ def catalog_view(task: str | None = None) -> list[dict[str, Any]]:
                 "description": info.description,
                 "key_params": info.key_params,
                 "available": available(info),
-                **({"install": "pip install 'hypotrek[boosting]'"} if not available(info) else {}),
+                **(
+                    {"install": f"pip install 'hypotrek[{_EXTRA.get(info.requires, info.requires)}]'"}
+                    if not available(info)
+                    else {}
+                ),
             }
         )
     return out
