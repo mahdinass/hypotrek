@@ -289,6 +289,61 @@ def normalize_frame(df: pd.DataFrame) -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
+def row_hashes(df: pd.DataFrame) -> np.ndarray:
+    """64-bit content hash of every row (all columns, index ignored)."""
+    return pd.util.hash_pandas_object(df, index=False).to_numpy(dtype=np.uint64)
+
+
+def entity_columns(
+    df: pd.DataFrame, target: str, exclude: list[str] | None = None, max_columns: int = 3
+) -> list[dict[str, Any]]:
+    """Columns that look like entity keys of repeated measurements.
+
+    A column qualifies when its values repeat (several rows per value, but many distinct values) and
+    at least two other columns are constant within almost every group. Rows that share an entity are
+    not independent: a random split puts the same entity in training and validation, which inflates
+    scores for models that can recognise the entity. Such data should be split by group.
+    """
+    n = len(df)
+    skip = {target, *(exclude or [])}
+    found: list[dict[str, Any]] = []
+    if n < 50:
+        return found
+    sample = df if n <= 20000 else df.sample(20000, random_state=0)
+    others = [c for c in sample.columns if c not in skip]
+    for c in others:
+        s = sample[c]
+        if column_kind(s) not in ("categorical", "numeric") or s.isna().mean() > 0.05:
+            continue
+        if column_kind(s) == "numeric" and not pd.api.types.is_integer_dtype(s):
+            continue
+        k = s.nunique(dropna=True)
+        if not (10 <= k <= 0.5 * len(sample)):
+            continue
+        sizes = s.value_counts()
+        if (sizes >= 2).mean() < 0.8:
+            continue
+        constant = []
+        for o in others:
+            if o == c:
+                continue
+            within = sample.groupby(s, observed=True)[o].nunique(dropna=False)
+            # A column that is constant overall says nothing about entities.
+            if sample[o].nunique(dropna=False) > 1 and (within <= 1).mean() >= 0.95:
+                constant.append(o)
+        if len(constant) >= 2:
+            found.append(
+                {
+                    "column": c,
+                    "n_entities": int(k),
+                    "rows_per_entity": round(float(sizes.mean()), 2),
+                    "entity_level_columns": constant[:10],
+                }
+            )
+    found.sort(key=lambda d: -len(d["entity_level_columns"]))
+    return found[:max_columns]
+
+
 def cross_split_duplicates(dev: pd.DataFrame, hold: pd.DataFrame, cols: list[str]) -> int:
     if not cols:
         return 0

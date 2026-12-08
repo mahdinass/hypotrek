@@ -17,6 +17,7 @@ from hypotrek import __version__, models
 from hypotrek.errors import HypoTrekError
 from hypotrek.lab import Lab
 from hypotrek.protocol import PROTOCOL, SERVER_INSTRUCTIONS, session_prompt
+from hypotrek.util import round_floats
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -253,7 +254,8 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         ctx: Context,
         study_id: str,
         status: Annotated[
-            Literal["proposed", "testing", "supported", "refuted", "inconclusive"] | None, Field()
+            Literal["proposed", "testing", "supported", "refuted", "inconclusive", "withdrawn"] | None,
+            Field(),
         ] = None,
     ) -> list[dict[str, Any]]:
         """List a study's hypotheses with predictions, linked runs, and verdicts."""
@@ -281,6 +283,18 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         return lab_for(ctx).conclude_hypothesis(
             hypothesis_id, candidate_run, reference_run, reasoning, verdict, override_reason
         )
+
+    @tool(WRITE)
+    def hypothesis_withdraw(
+        ctx: Context,
+        hypothesis_id: str,
+        reason: Annotated[str, Field(description="Why it is withdrawn, e.g. the experiment cannot run")],
+    ) -> dict[str, Any]:
+        """Close an open hypothesis without a verdict, for example when its experiment could not be
+        run. Refused once a run under the hypothesis has succeeded (conclude it instead). Withdrawals
+        are recorded and shown in the report.
+        """
+        return lab_for(ctx).withdraw_hypothesis(hypothesis_id, reason)
 
     # ------------------------------------------------------------------ experiments
     @tool(WRITE)
@@ -425,10 +439,46 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         ],
     ) -> dict[str, Any]:
         """Confirmatory evaluation on the sealed holdout. Refits the run's exact spec on the whole
-        development split and scores it on the holdout. Strictly budgeted (default 2 per study):
-        use it once at the end, not to choose between models.
+        development split and scores it on the holdout. Strictly budgeted (default 2), and the
+        budget is shared by every study on the same data: use it once at the end, not to choose
+        between models.
         """
         return lab_for(ctx).holdout_evaluate(run_id, justification)
+
+    # ------------------------------------------------------------------ final models
+    @tool(WRITE)
+    def model_export(
+        ctx: Context,
+        run_id: Annotated[str, Field(description="The run whose exact spec becomes the final model")],
+        include_holdout: Annotated[
+            bool, Field(description="Also train on the holdout rows (usual after confirmation)")
+        ] = True,
+    ) -> dict[str, Any]:
+        """Turn a run into a deployable model: fit its exact spec once on all registered rows
+        (development split, plus the holdout unless include_holdout=false) and save it in the lab.
+        Fitting is asynchronous; poll with run_status(model_id). Then use model_predict.
+        """
+        return lab_for(ctx).export_model(run_id, include_holdout, wait_seconds=45)
+
+    @tool(WRITE)
+    def model_predict(
+        ctx: Context,
+        model_id: str,
+        input_path: Annotated[str, Field(description="Absolute path to a CSV or Parquet file of new rows")],
+        output_path: Annotated[
+            str | None, Field(description="Absolute path for a CSV of predictions; omit for a preview")
+        ] = None,
+    ) -> dict[str, Any]:
+        """Predict new rows with an exported model. The input needs the model's feature columns
+        (extra columns are ignored, the target is not needed). The output has the identifier columns
+        found in the input, `prediction`, and `proba_<class>` columns for classification.
+        """
+        return lab_for(ctx).predict(model_id, input_path, output_path, timeout=50)
+
+    @tool(READ)
+    def model_list(ctx: Context) -> list[dict[str, Any]]:
+        """List exported models with the run each one comes from."""
+        return lab_for(ctx).list_models()
 
     # ------------------------------------------------------------------ memory
     @tool(WRITE)
@@ -479,6 +529,17 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         save it in the lab's reports folder.
         """
         return lab_for(ctx).report(study_id)
+
+    @tool(READ)
+    def study_audit(ctx: Context, study_id: str) -> dict[str, Any]:
+        """Check whether a study's conclusions are proportional to its evidence before reporting:
+        supported hypotheses that lose significance after Holm correction, overridden or post-hoc
+        verdicts, findings more confident than their evidence, use of leaky columns, repeated or
+        exposed holdout use, unaddressed repeated-entity structure, and flagged experiment code.
+        Also estimates how optimistic the best CV score is after picking it among many runs
+        (bootstrap bias-corrected CV). Takes a few seconds on large studies.
+        """
+        return round_floats(lab_for(ctx).audit(study_id))
 
     @tool(READ)
     def ledger_verify(ctx: Context) -> dict[str, Any]:

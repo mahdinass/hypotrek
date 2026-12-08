@@ -22,7 +22,7 @@ from typing import Any
 from hypotrek.security import LabKeys
 from hypotrek.util import canonical_json, dumps, loads, now_iso, sha256_text
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -60,7 +60,9 @@ CREATE TABLE IF NOT EXISTS datasets (
     splits_hash TEXT NOT NULL,
     warnings TEXT NOT NULL,
     description TEXT,
-    profile TEXT
+    profile TEXT,
+    lineage TEXT,
+    exposures TEXT
 );
 
 CREATE TABLE IF NOT EXISTS studies (
@@ -129,6 +131,23 @@ CREATE TABLE IF NOT EXISTS holdout_evals (
     metrics TEXT,
     error TEXT,
     compute_seconds REAL,
+    signature TEXT,
+    notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS models (
+    id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL REFERENCES studies(id),
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    include_holdout INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    created TEXT NOT NULL,
+    finished TEXT,
+    heartbeat REAL,
+    actor TEXT NOT NULL,
+    error TEXT,
+    compute_seconds REAL,
+    manifest TEXT,
     signature TEXT
 );
 
@@ -174,6 +193,9 @@ JSON_COLUMNS = {
     "evidence",
     "tags",
     "payload",
+    "exposures",
+    "notes",
+    "manifest",
 }
 
 
@@ -185,6 +207,26 @@ def _decode(row: sqlite3.Row | None) -> dict[str, Any] | None:
         if isinstance(out[k], str):
             out[k] = loads(out[k])
     return out
+
+
+# Columns added after schema version 1. Labs created by older versions gain them on open.
+_ADDED_COLUMNS = {
+    "datasets": {"lineage": "TEXT", "exposures": "TEXT"},
+    "holdout_evals": {"notes": "TEXT"},
+}
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    for table, cols in _ADDED_COLUMNS.items():
+        have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        for col, decl in cols.items():
+            if col not in have:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+    con.execute(
+        "INSERT INTO meta(key, value) VALUES ('schema_version', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (str(SCHEMA_VERSION),),
+    )
 
 
 class Ledger:
@@ -205,9 +247,7 @@ class Ledger:
         try:
             con.execute("PRAGMA journal_mode = WAL")
             con.executescript(SCHEMA)
-            con.execute(
-                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
-            )
+            _migrate(con)
         finally:
             con.close()
 

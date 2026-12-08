@@ -102,7 +102,8 @@ def _wait_for_slot(lab: Lab, table: str, entity_id: str) -> None:
                 raise HypoTrekError(f"{entity_id} is no longer queued")
             running = con.execute(
                 "SELECT (SELECT COUNT(*) FROM runs WHERE status = 'running') + "
-                "(SELECT COUNT(*) FROM holdout_evals WHERE status = 'running')"
+                "(SELECT COUNT(*) FROM holdout_evals WHERE status = 'running') + "
+                "(SELECT COUNT(*) FROM models WHERE status = 'running')"
             ).fetchone()[0]
             if running < limit:
                 con.execute(
@@ -363,7 +364,8 @@ def _finish(
         if seconds is not None:
             values["compute_seconds"] = seconds
         lab.ledger.update(con, table, entity_id, values)
-        lab.ledger.append_event(con, "worker", f"{table[:-1]}.{status}", entity_id, {"error": error[:500]})
+        kind = {"runs": "run", "holdout_evals": "holdout_eval", "models": "model"}[table]
+        lab.ledger.append_event(con, "worker", f"{kind}.{status}", entity_id, {"error": error[:500]})
 
 
 def execute_holdout(lab: Lab, he_id: str) -> None:
@@ -444,15 +446,117 @@ def execute_holdout(lab: Lab, he_id: str) -> None:
             shutil.rmtree(io_dir, ignore_errors=True)
 
 
+def model_payload_base(lab: Lab, ds: dict[str, Any], spec: dict[str, Any], io_dir: Path) -> dict[str, Any]:
+    task = ds["task"]
+    n_classes = len(ds["classes"]) if ds["classes"] else 0
+    return {
+        "task": task,
+        "n_classes": n_classes,
+        "seed": spec["seed"],
+        "model": _model_payload(lab, spec, io_dir),
+        "numeric": spec["resolved_features"]["numeric"],
+        "categorical": spec["resolved_features"]["categorical"],
+        "derived": spec["derived_features"],
+        "schema": {"task": task, "classes": ds["classes"], "n_classes": n_classes, "target": ds["target"]},
+    }
+
+
+def execute_export(lab: Lab, model_id: str) -> None:
+    m = lab.ledger.get("models", model_id)
+    assert m is not None
+    r = lab._run(m["run_id"])
+    s = lab._study(r["study_id"])
+    ds = lab._dataset(s["dataset_id"])
+    out_dir = lab.paths.model_dir(model_id)
+    io_dir = out_dir / "io"
+    with Heartbeat(lab, "models", model_id):
+        _wait_for_slot(lab, "models", model_id)
+        try:
+            _verify_dataset(lab, ds)
+            spec = r["spec"]
+            cols = spec["resolved_features"]["all"]
+            data = lab.load_dev(ds["id"])
+            if m["include_holdout"]:
+                data = pd.concat([data, lab.load_holdout(ds["id"])], ignore_index=True)
+            payload = model_payload_base(lab, ds, spec, io_dir)
+            payload["mode"] = "export"
+            payload["jobs"] = [{"X_train": data[cols], "y_train": _encode_target(ds, data[ds["target"]])}]
+            timeout = float(s["budget"]["run_timeout_seconds"])
+            seconds, _ = _run_sandbox(lab, io_dir, payload, timeout, lambda: False)
+            n_classes = payload["n_classes"]
+            _load_pred(io_dir / "pred_0.npy", len(data), ds["task"], n_classes)
+            artifact = io_dir / "model.pkl"
+            if not artifact.exists():
+                raise HypoTrekError("The sandbox did not save a model.")
+            shutil.move(str(artifact), str(out_dir / "model.pkl"))
+            if spec["model"]["kind"] == "code":
+                shutil.copyfile(lab.paths.code_file(spec["model"]["code_hash"]), out_dir / "model_code.py")
+            manifest = {
+                "model_id": model_id,
+                "run_id": r["id"],
+                "study_id": s["id"],
+                "dataset_id": ds["id"],
+                "dataset_name": ds["name"],
+                "task": ds["task"],
+                "target": ds["target"],
+                "classes": ds["classes"],
+                "id_columns": ds["id_columns"],
+                "features": cols,
+                "model": spec["model"],
+                "derived_features": spec["derived_features"],
+                "seed": spec["seed"],
+                "training_rows": len(data),
+                "include_holdout": bool(m["include_holdout"]),
+                "dev_hash": ds["dev_hash"],
+                "holdout_hash": ds["holdout_hash"] if m["include_holdout"] else None,
+                "artifact_sha256": sha256_file(out_dir / "model.pkl"),
+                "hypotrek": __version__,
+                "python": platform.python_version(),
+                "packages": _package_versions(),
+                "cv_metrics": r["metrics"],
+            }
+            (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            sig = lab.keys.sign(result_message(model_id, {}, {}, manifest))
+            with lab.ledger.tx() as con:
+                lab.ledger.update(
+                    con,
+                    "models",
+                    model_id,
+                    {
+                        "status": "succeeded",
+                        "finished": now_iso(),
+                        "compute_seconds": seconds,
+                        "manifest": manifest,
+                        "signature": sig,
+                    },
+                )
+                lab.ledger.append_event(
+                    con,
+                    "worker",
+                    "model.exported",
+                    model_id,
+                    {"run_id": r["id"], "artifact_sha256": manifest["artifact_sha256"], "signature": sig},
+                )
+        except _Timeout as e:
+            _finish(lab, "models", model_id, "failed", str(e))
+        except Exception as e:
+            msg = str(e) if isinstance(e, HypoTrekError) else f"{type(e).__name__}: {e}"
+            _finish(lab, "models", model_id, "failed", msg)
+        finally:
+            shutil.rmtree(io_dir, ignore_errors=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hypotrek.worker")
     parser.add_argument("--lab", required=True)
-    parser.add_argument("kind", choices=["run", "holdout"])
+    parser.add_argument("kind", choices=["run", "holdout", "export"])
     parser.add_argument("entity_id")
     args = parser.parse_args(argv)
     lab = Lab.open(args.lab, create=False, actor="worker")
     if args.kind == "run":
         execute_run(lab, args.entity_id)
+    elif args.kind == "export":
+        execute_export(lab, args.entity_id)
     else:
         execute_holdout(lab, args.entity_id)
     return 0

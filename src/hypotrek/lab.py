@@ -8,10 +8,12 @@ Nothing here depends on a particular LLM or agent.
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -21,7 +23,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from hypotrek import __version__, datasets, metrics, models, stats
+from hypotrek import __version__, audit, datasets, metrics, models, stats
 from hypotrek.errors import BudgetExceededError, HypoTrekError, IntegrityError, NotFoundError
 from hypotrek.ledger import Ledger
 from hypotrek.paths import LabPaths, resolve_lab_root
@@ -49,6 +51,7 @@ ACTIVE = ("queued", "running")
 ROLES = ("baseline", "candidate", "ablation", "exploration", "replication")
 EXPECTATIONS = ("improvement", "degradation", "no_improvement")
 VERDICTS = ("supported", "refuted", "inconclusive")
+CLOSED = (*VERDICTS, "withdrawn")
 NOTE_KINDS = ("observation", "idea", "question", "decision", "todo")
 CONFIDENCE = ("low", "medium", "high")
 
@@ -208,10 +211,16 @@ class Lab:
         for col in (group_column, time_column, *(id_columns or []), *(drop_columns or [])):
             if col and col not in df.columns:
                 raise HypoTrekError(f"Column '{col}' not found")
+        # Row content hashes of the data as loaded (before any column is dropped) detect the same
+        # rows being registered again, which would expose one dataset's holdout in another's
+        # development split.
+        source_hashes = datasets.row_hashes(df)
         if drop_columns:
             df = df.drop(columns=drop_columns)
         n_before = len(df)
-        df = df[df[target].notna()].reset_index(drop=True)
+        labelled = df[target].notna().to_numpy()
+        source_hashes = source_hashes[labelled]
+        df = df[labelled].reset_index(drop=True)
         task = task or datasets.infer_task(df[target])
         if task not in datasets.TASKS:
             raise HypoTrekError(f"task must be one of {datasets.TASKS}")
@@ -236,6 +245,8 @@ class Lab:
         )
         dev = df.iloc[dev_idx].reset_index(drop=True)
         hold = df.iloc[hold_idx].reset_index(drop=True)
+        dev_hashes, hold_hashes = source_hashes[dev_idx], source_hashes[hold_idx]
+        lineage, exposures = self._lineage(dev_hashes, hold_hashes)
         pairs, repeat_ids, cv_desc = datasets.cv_splits(
             dev, target, task, folds, repeats, seed, group_column, time_column
         )
@@ -246,6 +257,7 @@ class Lab:
         ddir = self.paths.dataset_dir(dataset_id)
         ddir.mkdir(parents=True, exist_ok=True)
         dev.to_parquet(self.paths.dev_data(dataset_id), index=False)
+        np.savez_compressed(self.paths.row_hashes(dataset_id), dev=dev_hashes, holdout=hold_hashes)
         datasets.save_splits(self.paths.splits(dataset_id), pairs, repeat_ids)
         hold_bytes = datasets.frame_to_parquet_bytes(hold)
         self.paths.holdout(dataset_id).write_bytes(self.keys.encrypt(hold_bytes))
@@ -260,6 +272,32 @@ class Lab:
                     "severity": "medium",
                     "detail": f"{dupes} holdout rows have identical feature values to development rows; "
                     "holdout scores may be optimistic. Consider group_column if rows belong to entities.",
+                }
+            )
+        if not group_column:
+            for ent in datasets.entity_columns(dev, target, exclude=[*ids, *(drop_columns or [])]):
+                warnings_list.append(
+                    {
+                        "type": "repeated_entities",
+                        "column": ent["column"],
+                        "severity": "high",
+                        "detail": f"Rows look like repeated measurements of {ent['n_entities']} entities "
+                        f"(about {ent['rows_per_entity']} rows each; {ent['entity_level_columns'][:5]} are "
+                        "constant within an entity). Random splits put the same entity in training and "
+                        "validation, which inflates scores if predictions are for new entities. If so, "
+                        f"register again with group_column='{ent['column']}'.",
+                    }
+                )
+        for e in exposures:
+            warnings_list.append(
+                {
+                    "type": "overlaps_registered_data",
+                    "severity": "high" if e["new_holdout_rows_seen_before"] else "medium",
+                    "detail": f"{e['shared_rows']} rows are also in dataset '{e['name']}'. "
+                    f"{e['new_holdout_rows_seen_before']} of this dataset's holdout rows were in that dataset's "
+                    f"development split, and {e['old_holdout_rows_now_visible']} of its holdout rows are in "
+                    "this development split. Holdout evaluations are shared across overlapping datasets, and "
+                    "holdout results on exposed rows are flagged.",
                 }
             )
         if guessed_ids:
@@ -304,9 +342,37 @@ class Lab:
             "warnings": warnings_list,
             "description": description or source_desc,
             "profile": profile,
+            "lineage": lineage,
+            "exposures": exposures,
         }
         with self.ledger.tx() as con:
             self.ledger.insert(con, "datasets", row)
+            for e in exposures:
+                if e["old_holdout_rows_now_visible"]:
+                    old = self.ledger.get("datasets", e["dataset_id"])
+                    assert old is not None
+                    self.ledger.update(
+                        con,
+                        "datasets",
+                        e["dataset_id"],
+                        {
+                            "exposures": [
+                                *(old["exposures"] or []),
+                                {
+                                    "dataset_id": dataset_id,
+                                    "name": name,
+                                    "holdout_rows_visible_elsewhere": e["old_holdout_rows_now_visible"],
+                                },
+                            ]
+                        },
+                    )
+                    self.ledger.append_event(
+                        con,
+                        self.actor,
+                        "holdout.exposed",
+                        e["dataset_id"],
+                        {"by_dataset": dataset_id, "rows": e["old_holdout_rows_now_visible"]},
+                    )
             self.ledger.append_event(
                 con,
                 self.actor,
@@ -314,7 +380,16 @@ class Lab:
                 dataset_id,
                 {
                     k: row[k]
-                    for k in ("name", "source", "target", "task", "dev_hash", "holdout_hash", "splits_hash")
+                    for k in (
+                        "name",
+                        "source",
+                        "target",
+                        "task",
+                        "dev_hash",
+                        "holdout_hash",
+                        "splits_hash",
+                        "lineage",
+                    )
                 },
             )
         return {
@@ -333,6 +408,43 @@ class Lab:
             "warnings": warnings_list,
             "next": "Call dataset_profile to inspect the development split, then study_create.",
         }
+
+    def _lineage(
+        self, dev_hashes: np.ndarray, hold_hashes: np.ndarray
+    ) -> tuple[str | None, list[dict[str, Any]]]:
+        """Find registered datasets that share rows with a new one.
+
+        Returns the lineage of the first overlapping dataset (None if there is no overlap) and one
+        record per overlapping dataset describing which holdout rows the overlap exposes.
+        """
+        new_dev, new_hold = set(dev_hashes.tolist()), set(hold_hashes.tolist())
+        lineage: str | None = None
+        exposures: list[dict[str, Any]] = []
+        for d in self.ledger.query("SELECT id, name, lineage FROM datasets ORDER BY created"):
+            path = self.paths.row_hashes(d["id"])
+            if not path.exists():
+                continue
+            with np.load(path, allow_pickle=False) as z:
+                old_dev, old_hold = set(z["dev"].tolist()), set(z["holdout"].tolist())
+            shared = len((new_dev | new_hold) & (old_dev | old_hold))
+            if not shared:
+                continue
+            lineage = lineage or d["lineage"] or d["id"]
+            exposures.append(
+                {
+                    "dataset_id": d["id"],
+                    "name": d["name"],
+                    "shared_rows": shared,
+                    "new_holdout_rows_seen_before": len(new_hold & old_dev),
+                    "old_holdout_rows_now_visible": len(old_hold & new_dev),
+                }
+            )
+        return lineage, exposures
+
+    def _lineage_datasets(self, ds: dict[str, Any]) -> list[str]:
+        key = ds.get("lineage") or ds["id"]
+        rows = self.ledger.query("SELECT id FROM datasets WHERE id = ? OR lineage = ?", (key, key))
+        return [r["id"] for r in rows] or [ds["id"]]
 
     def list_datasets(self) -> list[dict[str, Any]]:
         rows = self.ledger.query("SELECT * FROM datasets ORDER BY created")
@@ -453,11 +565,28 @@ class Lab:
             )
             or 0
         )
+        # The holdout belongs to the data, not to the study: evaluations by every study on this dataset
+        # (or on any registered dataset sharing its rows) count against the same limit, so opening a
+        # new study does not buy fresh looks at the holdout.
+        lineage = self._lineage_datasets(self._dataset(study["dataset_id"]))
+        marks = ",".join("?" for _ in lineage)
+        shared = (
+            self.ledger.scalar(
+                "SELECT COUNT(*) FROM holdout_evals h JOIN studies s ON s.id = h.study_id "
+                f"WHERE s.dataset_id IN ({marks}) AND h.status != 'failed'",
+                lineage,
+            )
+            or 0
+        )
         b = study["budget"]
+        hold: dict[str, Any] = {"used": shared, "limit": b["max_holdout_evaluations"]}
+        if shared != holdouts:
+            hold["used_by_this_study"] = holdouts
+            hold["note"] = "Counts evaluations by all studies on this data, which share one holdout."
         return {
             "runs": {"used": runs, "limit": b["max_runs"]},
             "compute_seconds": {"used": round(float(compute), 1), "limit": b["max_compute_seconds"]},
-            "holdout_evaluations": {"used": holdouts, "limit": b["max_holdout_evaluations"]},
+            "holdout_evaluations": hold,
             "run_timeout_seconds": b["run_timeout_seconds"],
         }
 
@@ -598,7 +727,7 @@ class Lab:
                                     h["verdict"]["test"]["ci_high"],
                                 ],
                             }
-                            if h["verdict"]
+                            if h["verdict"] and "test" in h["verdict"]
                             else {}
                         ),
                     }
@@ -764,6 +893,8 @@ class Lab:
         override_reason: str | None = None,
     ) -> dict[str, Any]:
         h = self._hypothesis(hypothesis_id)
+        if h["status"] == "withdrawn":
+            raise IntegrityError(f"Hypothesis {hypothesis_id} was withdrawn and cannot be concluded.")
         if h["status"] in VERDICTS:
             raise IntegrityError(
                 f"Hypothesis {hypothesis_id} was already concluded as '{h['status']}'. Propose a refined "
@@ -802,7 +933,8 @@ class Lab:
             )
         n_tests = (
             self.ledger.scalar(
-                "SELECT COUNT(*) FROM hypotheses WHERE study_id = ? AND verdict IS NOT NULL", (h["study_id"],)
+                "SELECT COUNT(*) FROM hypotheses WHERE study_id = ? AND status IN ('supported','refuted','inconclusive')",
+                (h["study_id"],),
             )
             or 0
         ) + 1
@@ -832,6 +964,36 @@ class Lab:
                 f"This is test #{n_tests} in the study. The study report applies a Holm correction across tests."
             )
         return out
+
+    def withdraw_hypothesis(self, hypothesis_id: str, reason: str) -> dict[str, Any]:
+        """Close an open hypothesis without a verdict (for example, its experiment could not run).
+
+        Withdrawal is recorded and shown in the report. It is refused once a succeeded run has been
+        launched under the hypothesis, because the result is then known: conclude it instead.
+        """
+        h = self._hypothesis(hypothesis_id)
+        if h["status"] in CLOSED:
+            raise IntegrityError(f"Hypothesis {hypothesis_id} is already closed ({h['status']}).")
+        if len(reason.strip()) < 20:
+            raise HypoTrekError("Explain why the hypothesis is withdrawn (at least 20 characters).")
+        succeeded = self.ledger.query(
+            "SELECT id FROM runs WHERE hypothesis_id = ? AND status = 'succeeded'", (hypothesis_id,)
+        )
+        if succeeded:
+            raise IntegrityError(
+                f"Run {succeeded[0]['id']} under this hypothesis already succeeded, so its outcome is known. "
+                "Conclude the hypothesis with hypothesis_conclude instead of withdrawing it."
+            )
+        record = {"withdrawn": True, "reason": reason.strip(), "by": self.actor, "at": now_iso()}
+        with self.ledger.tx() as con:
+            self.ledger.update(
+                con,
+                "hypotheses",
+                hypothesis_id,
+                {"status": "withdrawn", "verdict": record, "updated": now_iso()},
+            )
+            self.ledger.append_event(con, self.actor, "hypothesis.withdrawn", hypothesis_id, record)
+        return {"hypothesis_id": hypothesis_id, "status": "withdrawn", "reason": record["reason"]}
 
     # ------------------------------------------------------------------
     # Experiments
@@ -941,8 +1103,8 @@ class Lab:
             h = self._hypothesis(hypothesis_id)
             if h["study_id"] != study_id:
                 raise HypoTrekError("Hypothesis belongs to another study.")
-            if h["status"] in VERDICTS:
-                raise IntegrityError(f"Hypothesis {hypothesis_id} is already concluded ({h['status']}).")
+            if h["status"] in CLOSED:
+                raise IntegrityError(f"Hypothesis {hypothesis_id} is already closed ({h['status']}).")
         if bool(model) == bool(code or code_path):
             raise HypoTrekError("Give exactly one of model (a catalog name) or code/code_path (code mode).")
         features, notes = self._resolve_features(ds, include_features, exclude_features)
@@ -952,6 +1114,7 @@ class Lab:
             if not fname.isidentifier() or fname in {c["name"] for c in ds["columns"]}:
                 raise HypoTrekError(f"Derived feature name '{fname}' must be a new identifier.")
             self._validate_expression(expr, {c for c in allowed if c in features["numeric"]})
+        code_flags: list[dict[str, Any]] = []
         if model:
             models.validate_declarative(model, params or {}, ds["task"], preprocessing or {})
             model_spec: dict[str, Any] = {
@@ -967,6 +1130,14 @@ class Lab:
                 )
             code_hash, origin = self._store_code(code, code_path)
             model_spec = {"kind": "code", "code_hash": code_hash, "origin": origin, "params": params or {}}
+            code_flags = audit.scan_code(self.paths.code_file(code_hash).read_text(encoding="utf-8"))
+            if code_flags:
+                notes.append(
+                    "Code audit: the model code "
+                    + ", ".join(sorted({f["concern"] for f in code_flags}))
+                    + f" (lines {sorted({f['line'] for f in code_flags})[:8]}). Model code should use only the "
+                    "rows HypoTrek passes to fit and predict; this is recorded with the run."
+                )
         spec = {
             "model": model_spec,
             "resolved_features": features,
@@ -1005,7 +1176,11 @@ class Lab:
             "hypothesis_id": hypothesis_id,
             "name": name,
             "role": role,
-            "spec": {**spec, "timeout_seconds": timeout},
+            "spec": {
+                **spec,
+                "timeout_seconds": timeout,
+                **({"code_audit": code_flags} if model_spec["kind"] == "code" and code_flags else {}),
+            },
             "fingerprint": fingerprint,
             "status": "queued",
             "created": now_iso(),
@@ -1045,8 +1220,8 @@ class Lab:
             out["notes"] = notes
         return out
 
-    def _spawn_worker(self, kind: str, entity_id: str) -> None:
-        log_dir = self.paths.run_dir(entity_id)
+    def _spawn_worker(self, kind: str, entity_id: str, log_dir: Path | None = None) -> None:
+        log_dir = log_dir or self.paths.run_dir(entity_id)
         log_dir.mkdir(parents=True, exist_ok=True)
         log = open(log_dir / "worker.log", "ab")  # noqa: SIM115 - handed to the child
         cmd = [sys.executable, "-m", "hypotrek.worker", "--lab", str(self.root), kind, entity_id]
@@ -1072,7 +1247,7 @@ class Lab:
 
     def _reap_stale(self) -> None:
         cutoff = time.time() - HEARTBEAT_STALE_SECONDS
-        for table in ("runs", "holdout_evals"):
+        for table in ("runs", "holdout_evals", "models"):
             stale = self.ledger.query(
                 f"SELECT id FROM {table} WHERE status IN ('queued','running') AND heartbeat < ?", (cutoff,)
             )
@@ -1087,12 +1262,15 @@ class Lab:
                             r["id"],
                         ),
                     )
-                    self.ledger.append_event(con, "hypotrek", f"{table[:-1]}.lost", r["id"], {})
+                    kind = {"runs": "run", "holdout_evals": "holdout_eval", "models": "model"}[table]
+                    self.ledger.append_event(con, "hypotrek", f"{kind}.lost", r["id"], {})
 
     def run_status(self, run_id: str, wait_seconds: float = 0) -> dict[str, Any]:
         wait_seconds = max(0.0, min(float(wait_seconds), 55.0))
         if run_id.startswith("he_"):
             return self.holdout_status(run_id, wait_seconds)
+        if run_id.startswith("md_"):
+            return self.model_status(run_id, wait_seconds)
         deadline = time.time() + wait_seconds
         while True:
             self._reap_stale()
@@ -1296,6 +1474,18 @@ class Lab:
                 "validation set. Report the existing confirmatory result."
             )
         he_id = new_id("holdout")
+        ds = self._dataset(s["dataset_id"])
+        he_notes = [
+            f"{e['holdout_rows_visible_elsewhere']} holdout rows are also in the development split of "
+            f"dataset '{e['name']}', so this estimate may be optimistic."
+            for e in (ds.get("exposures") or [])
+            if e.get("holdout_rows_visible_elsewhere")
+        ] + [
+            f"{e['new_holdout_rows_seen_before']} holdout rows were in the development split of dataset "
+            f"'{e['name']}', so this estimate may be optimistic."
+            for e in (ds.get("exposures") or [])
+            if e.get("new_holdout_rows_seen_before")
+        ]
         row = {
             "id": he_id,
             "study_id": s["id"],
@@ -1305,6 +1495,7 @@ class Lab:
             "created": now_iso(),
             "heartbeat": time.time(),
             "actor": self.actor,
+            "notes": he_notes,
         }
         with self.ledger.tx() as con:
             self.ledger.insert(con, "holdout_evals", row)
@@ -1348,9 +1539,187 @@ class Lab:
             out["budget"] = self._budget_usage(s)["holdout_evaluations"]
         elif h["status"] in ACTIVE:
             out["next"] = f"Still running. Call run_status('{he_id}', wait_seconds=50)."
+        if h.get("notes"):
+            out["integrity_notes"] = h["notes"]
         if h["error"]:
             out["error"] = h["error"]
         return round_floats(out, 6)
+
+    # ------------------------------------------------------------------
+    # Final models: export and prediction
+    # ------------------------------------------------------------------
+    def export_model(
+        self, run_id: str, include_holdout: bool = True, wait_seconds: float = 50
+    ) -> dict[str, Any]:
+        """Fit a run's exact spec once on all registered rows and save the fitted model.
+
+        By default the holdout rows are included, as is usual once the holdout has served its
+        confirmatory purpose. The fit runs in the sandbox like any experiment; the saved artifact is
+        only ever loaded by the sandbox again (for prediction), never by trusted code.
+        """
+        r = self._run(run_id)
+        s = self._study(r["study_id"])
+        if r["status"] != "succeeded":
+            raise HypoTrekError("Only a succeeded run can be exported.")
+        existing = self.ledger.query(
+            "SELECT * FROM models WHERE run_id = ? AND include_holdout = ? AND status != 'failed'",
+            (run_id, int(include_holdout)),
+        )
+        if existing:
+            return {"message": "This run was already exported.", **self.model_status(existing[0]["id"], 0)}
+        model_id = new_id("model")
+        row = {
+            "id": model_id,
+            "study_id": s["id"],
+            "run_id": run_id,
+            "include_holdout": int(include_holdout),
+            "status": "queued",
+            "created": now_iso(),
+            "heartbeat": time.time(),
+            "actor": self.actor,
+        }
+        with self.ledger.tx() as con:
+            self.ledger.insert(con, "models", row)
+            self.ledger.append_event(
+                con,
+                self.actor,
+                "model.requested",
+                model_id,
+                {"run_id": run_id, "include_holdout": include_holdout},
+            )
+        self.paths.model_dir(model_id).mkdir(parents=True, exist_ok=True)
+        self._spawn_worker("export", model_id, log_dir=self.paths.model_dir(model_id))
+        return self.model_status(model_id, wait_seconds)
+
+    def _model(self, model_id: str) -> dict[str, Any]:
+        m = self.ledger.get("models", model_id)
+        if m is None:
+            raise NotFoundError(f"Unknown model '{model_id}'. Call model_list to see exported models.")
+        return m
+
+    def model_status(self, model_id: str, wait_seconds: float = 0) -> dict[str, Any]:
+        deadline = time.time() + max(0.0, min(float(wait_seconds), 55.0))
+        while True:
+            self._reap_stale()
+            m = self._model(model_id)
+            if m["status"] not in ACTIVE or time.time() >= deadline:
+                break
+            time.sleep(0.5)
+        out: dict[str, Any] = {
+            "model_id": model_id,
+            "run_id": m["run_id"],
+            "status": m["status"],
+            "include_holdout": bool(m["include_holdout"]),
+        }
+        if m["status"] == "succeeded":
+            man = m["manifest"]
+            out["training_rows"] = man["training_rows"]
+            out["features"] = man["features"]
+            out["artifact"] = str(self.paths.model_dir(model_id) / "model.pkl")
+            out["next"] = "Call model_predict with a CSV or Parquet file of new rows to get predictions."
+        elif m["status"] in ACTIVE:
+            out["next"] = f"Still fitting. Call run_status('{model_id}', wait_seconds=50)."
+        if m["error"]:
+            out["error"] = m["error"]
+        return out
+
+    def list_models(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "model_id": m["id"],
+                "run_id": m["run_id"],
+                "study_id": m["study_id"],
+                "status": m["status"],
+                "include_holdout": bool(m["include_holdout"]),
+                "created": m["created"],
+            }
+            for m in self.ledger.query("SELECT * FROM models ORDER BY created")
+        ]
+
+    def predict(
+        self, model_id: str, data: str | pd.DataFrame, output_path: str | None = None, timeout: float = 600
+    ) -> dict[str, Any]:
+        """Predict new rows with an exported model (in the sandbox) and optionally write a CSV.
+
+        The output has the dataset's identifier columns (when present in the input), then
+        ``prediction`` and, for classification, one ``proba_<class>`` column per class.
+        """
+        out = self.predict_frame(model_id, data, timeout)
+        result: dict[str, Any] = {"model_id": model_id, "rows": len(out), "columns": list(out.columns)}
+        if output_path:
+            dst = Path(output_path).expanduser()
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            out.to_csv(dst, index=False)
+            result["output"] = str(dst)
+        else:
+            result["preview"] = round_floats(out.head(5).to_dict(orient="records"))
+        return result
+
+    def predict_frame(self, model_id: str, data: str | pd.DataFrame, timeout: float = 600) -> pd.DataFrame:
+        from hypotrek import worker
+
+        m = self._model(model_id)
+        if m["status"] != "succeeded":
+            raise HypoTrekError(f"Model {model_id} has status '{m['status']}'.")
+        man = m["manifest"]
+        mdir = self.paths.model_dir(model_id)
+        if sha256_file(mdir / "model.pkl") != man["artifact_sha256"]:
+            raise IntegrityError("The saved model file does not match its recorded hash.")
+        if isinstance(data, pd.DataFrame):
+            df = data
+        else:
+            src = Path(data).expanduser()
+            if not src.exists():
+                raise HypoTrekError(f"Input file not found: {src}. Pass an absolute path.")
+            df = pd.read_parquet(src) if src.suffix.lower() in (".parquet", ".pq") else pd.read_csv(src)
+        df = datasets.normalize_frame(df)
+        missing = [c for c in man["features"] if c not in df.columns]
+        if missing:
+            raise HypoTrekError(f"Input is missing feature columns {missing[:20]}.")
+        ds = self._dataset(man["dataset_id"])
+        dev_cols = pd.read_parquet(self.paths.dev_data(ds["id"]), columns=man["features"]).dtypes
+        X = df[man["features"]].copy()
+        for c, dt in dev_cols.items():
+            if X[c].dtype != dt:
+                with contextlib.suppress(ValueError, TypeError):
+                    X[c] = X[c].astype(dt)
+        io_dir = mdir / f"predict_{new_id('run')[4:]}"
+        spec = {
+            "model": man["model"],
+            "resolved_features": _split_kinds(ds, man["features"]),
+            "derived_features": man["derived_features"],
+            "seed": man["seed"],
+        }
+        io_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            payload = worker.model_payload_base(self, ds, spec, io_dir)
+            if man["model"]["kind"] == "code":
+                payload["model"]["path"] = str(io_dir / "user_model.py")
+            payload["mode"] = "predict"
+            payload["jobs"] = [{"X_eval": X.reset_index(drop=True)}]
+            shutil.copyfile(mdir / "model.pkl", io_dir / "model.pkl")
+            worker._run_sandbox(self, io_dir, payload, timeout, lambda: False)
+            n_classes = len(ds["classes"]) if ds["classes"] else 0
+            pred = worker._load_pred(io_dir / "pred_0.npy", len(X), ds["task"], n_classes)
+        finally:
+            shutil.rmtree(io_dir, ignore_errors=True)
+        out = pd.DataFrame({c: df[c].to_numpy() for c in man["id_columns"] if c in df.columns})
+        if datasets.is_classification(ds["task"]):
+            classes = ds["classes"]
+            out["prediction"] = [classes[i] for i in pred.argmax(axis=1)]
+            for j, c in enumerate(classes):
+                out[f"proba_{c}"] = pred[:, j]
+        else:
+            out["prediction"] = pred
+        with self.ledger.tx() as con:
+            self.ledger.append_event(
+                con,
+                self.actor,
+                "model.predicted",
+                model_id,
+                {"rows": len(out), "input_sha256": sha256_bytes(datasets.row_hashes(X).tobytes())},
+            )
+        return out
 
     # ------------------------------------------------------------------
     # Memory: findings, notes, search
@@ -1496,6 +1865,9 @@ class Lab:
         path.write_text(text, encoding="utf-8")
         return {"path": str(path), "markdown": text}
 
+    def audit(self, study_id: str, bootstrap: bool = True) -> dict[str, Any]:
+        return audit.study_audit(self, study_id, bootstrap=bootstrap)
+
     def verify(self) -> dict[str, Any]:
         result = self.ledger.verify()
         problems = list(result["problems"])
@@ -1512,6 +1884,13 @@ class Lab:
                 result_message(h["id"], h["metrics"], {}, {"run_id": h["run_id"]}), h["signature"]
             ):
                 problems.append(f"holdout {h['id']}: result signature invalid")
+        for m in self.ledger.query("SELECT * FROM models WHERE status = 'succeeded'"):
+            checked += 1
+            if not self.keys.verify(result_message(m["id"], {}, {}, m["manifest"]), m["signature"]):
+                problems.append(f"model {m['id']}: manifest signature invalid")
+            artifact = self.paths.model_dir(m["id"]) / "model.pkl"
+            if not artifact.exists() or sha256_file(artifact) != m["manifest"]["artifact_sha256"]:
+                problems.append(f"model {m['id']}: saved model file missing or changed")
         for d in self.ledger.query("SELECT * FROM datasets"):
             if sha256_file(self.paths.dev_data(d["id"])) != d["dev_hash"]:
                 problems.append(f"dataset {d['id']}: development data changed since registration")
@@ -1523,6 +1902,15 @@ class Lab:
             "results_checked": checked,
             "problems": problems,
         }
+
+
+def _split_kinds(ds: dict[str, Any], features: list[str]) -> dict[str, list[str]]:
+    kinds = {c["name"]: c["kind"] for c in ds["columns"]}
+    return {
+        "numeric": [c for c in features if kinds.get(c) in ("numeric", "boolean")],
+        "categorical": [c for c in features if kinds.get(c) == "categorical"],
+        "all": list(features),
+    }
 
 
 def result_message(entity_id: str, metrics_: Any, fold_scores: Any, provenance: Any) -> str:

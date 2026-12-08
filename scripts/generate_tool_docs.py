@@ -21,10 +21,11 @@ GROUPS = {
     "Orientation": ["lab_overview", "models_catalog"],
     "Data": ["dataset_register", "dataset_list", "dataset_profile"],
     "Studies": ["study_create", "study_status"],
-    "Hypotheses": ["hypothesis_propose", "hypothesis_list", "hypothesis_conclude"],
+    "Hypotheses": ["hypothesis_propose", "hypothesis_list", "hypothesis_conclude", "hypothesis_withdraw"],
     "Experiments": ["experiment_run", "run_status", "run_list", "run_cancel", "run_reproduce"],
     "Analysis": ["runs_compare", "run_diagnose"],
-    "Confirmation": ["holdout_evaluate"],
+    "Confirmation": ["study_audit", "holdout_evaluate"],
+    "Final models": ["model_export", "model_predict", "model_list"],
     "Memory": ["finding_record", "note_add", "knowledge_search"],
     "Reporting and integrity": ["study_report", "ledger_verify"],
 }

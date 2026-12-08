@@ -95,3 +95,13 @@ def compute(task: str, y: np.ndarray, pred: np.ndarray, n_classes: int | None = 
         ]
         out["roc_auc"] = float(np.mean(aucs)) if aucs else float("nan")
     return out
+
+
+def single(metric: str, task: str, y: np.ndarray, pred: np.ndarray, n_classes: int | None = None) -> float:
+    """One metric, computed without the others where that is cheaper."""
+    if metric == "roc_auc" and task == "binary":
+        return binary_auc(np.asarray(y).astype(int), np.asarray(pred, dtype=float)[:, 1])
+    if metric == "rmse" and task == "regression":
+        err = np.asarray(pred, dtype=float) - np.asarray(y, dtype=float)
+        return float(np.sqrt(np.mean(err**2)))
+    return compute(task, y, pred, n_classes)[metric]

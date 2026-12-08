@@ -120,7 +120,7 @@ def render(lab: Any, study_id: str) -> str:
 
     L.append("## Hypotheses")
     L.append("")
-    tested = [h for h in hyps if h["verdict"]]
+    tested = [h for h in hyps if h["verdict"] and "test" in h["verdict"]]
     adjusted = stats.holm_adjust([h["verdict"]["test"]["p_value"] for h in tested]) if tested else []
     adj_map = {h["id"]: a for h, a in zip(tested, adjusted)}
     if not hyps:
@@ -140,7 +140,10 @@ def render(lab: Any, study_id: str) -> str:
         )
         L.append("")
         v = h["verdict"]
-        if v:
+        if v and v.get("withdrawn"):
+            L.append(f"**Withdrawn by {v['by']}:** {v['reason']}")
+            L.append("")
+        elif v:
             t = v["test"]
             L.append(
                 f"**Evidence:** candidate `{v['candidate_run']}` vs reference `{v['reference_run']}`: "
@@ -204,6 +207,26 @@ def render(lab: Any, study_id: str) -> str:
         for n in notes:
             L.append(f"- *{n['created']} · {n['actor']} · {n['kind']}:* {n['text']}")
         L.append("")
+
+    aud = lab.audit(study_id)
+    L.append("## Audit of conclusions")
+    L.append("")
+    sb = aud.get("selection_bias", {})
+    if sb.get("available"):
+        lo, hi = sb["interval_90"]
+        L.append(
+            f"- **Selection-corrected estimate of the best run** (`{sb['best_run']}`, chosen among "
+            f"{sb['runs_considered']} runs): {metric} {sb['selection_corrected_score']:.4f} "
+            f"(90% bootstrap interval {lo:.4f} to {hi:.4f}); the uncorrected pooled out-of-fold score "
+            f"{sb['best_run_pooled_score']:.4f} is optimistic by {sb['optimism']:+.4f} "
+            "(bootstrap bias-corrected CV)."
+        )
+    if not aud["issues"]:
+        L.append("- No issues found.")
+    for i in aud["issues"]:
+        ref = f" (`{i['ref']}`)" if i.get("ref") else ""
+        L.append(f"- [{i['severity']}] {i['type']}{ref}: {i['detail']}")
+    L.append("")
 
     L.append("## Integrity and reproducibility")
     L.append("")

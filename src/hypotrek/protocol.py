@@ -9,8 +9,8 @@ computes every metric itself, and keeps a signed, persistent record of hypothese
 Workflow: lab_overview (resume prior work) -> dataset_register / dataset_profile -> study_create ->
 baselines (role='baseline': 'dummy' and a simple model) -> loop { knowledge_search, hypothesis_propose
 BEFORE running, experiment_run (async) + run_status(wait_seconds=50), runs_compare, run_diagnose,
-hypothesis_conclude, note_add/finding_record } -> holdout_evaluate once on the final candidate ->
-study_report.
+hypothesis_conclude, note_add/finding_record } -> study_audit -> holdout_evaluate once on the final
+candidate -> model_export if a deployable model is needed -> study_report.
 
 Rules: never invent or estimate numbers; cite run ids for every claim. Address leakage warnings
 before trusting a score. Prefer one change per experiment so effects are attributable. Respect the
@@ -27,6 +27,10 @@ PROTOCOL = """\
 
 ## 2. Understand the data
 - `dataset_register` once per dataset (it seals a holdout and freezes CV folds).
+- Think about how the model will be used before registering: if rows are repeated measurements
+  of the same entity (patient, customer, machine) and predictions are for new entities, pass
+  `group_column`; if predictions are for the future, pass `time_column`. A `repeated_entities`
+  warning means you probably need to register again with `group_column`.
 - `dataset_profile`: read the leakage warnings first. A feature with near-perfect univariate
   signal is usually recorded after the outcome. Decide explicitly whether to exclude it and
   record the decision with `note_add(kind='decision')`.
@@ -57,9 +61,17 @@ For each idea:
 Refuted and inconclusive results are valuable: they are kept and surfaced by
 `knowledge_search` so no agent repeats them blindly.
 
+Withdraw a hypothesis whose experiment cannot be run (`hypothesis_withdraw`) instead of leaving
+it open. Columns that only exist after the outcome (or are derived from it) must not be features,
+even when they raise the score: the model will not have them at prediction time.
+
 ## 5. Confirm and report
+- `study_audit` checks that your conclusions match the evidence and estimates how optimistic the
+  best CV score is after choosing it among many runs. Fix or qualify what it flags.
 - Choose the final candidate by cross-validation evidence, then call `holdout_evaluate` once
-  with a justification. Never use the holdout to choose between models.
+  with a justification. Never use the holdout to choose between models. The holdout budget is
+  shared by all studies on the same data.
+- `model_export` fits the final run on all registered rows; `model_predict` scores new data.
 - `study_report` renders the study from the ledger. Quote numbers only from HypoTrek output.
 
 ## Budgets and etiquette

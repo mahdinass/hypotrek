@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import sys
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -340,6 +341,8 @@ def load_code_module(path: str) -> Any:
     if spec is None or spec.loader is None:
         raise HypoTrekError(f"Cannot import model code from {path}")
     module = importlib.util.module_from_spec(spec)
+    # Registered so that fitted models of classes defined in this code can be pickled and loaded.
+    sys.modules["hypotrek_user_model"] = module
     spec.loader.exec_module(module)
     if not hasattr(module, "build_model"):
         raise HypoTrekError("Model code must define build_model(params: dict, schema: dict) -> estimator")

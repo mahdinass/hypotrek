@@ -81,6 +81,53 @@ def build(task_spec: dict[str, Any], numeric: list[str], categorical: list[str])
     return module.build_model(dict(m.get("params", {})), schema)
 
 
+def _predict(model: Any, X: pd.DataFrame, task: str, n_classes: int) -> np.ndarray:
+    if task == "regression":
+        return np.asarray(model.predict(X), dtype=float).reshape(-1)
+    return _proba(model, X, n_classes)
+
+
+def export(io: Path, spec: dict[str, Any]) -> int:
+    """Fit once on all given rows and pickle the fitted model for later prediction."""
+    derived = spec.get("derived", {})
+    numeric = list(spec["numeric"]) + list(derived)
+    job = spec["jobs"][0]
+    model = build(spec, numeric, list(spec["categorical"]))
+    t0 = time.perf_counter()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model.fit(add_derived(job["X_train"], derived), job["y_train"])
+    fit_s = time.perf_counter() - t0
+    with open(io / "model.pkl", "wb") as f:
+        pickle.dump(model, f, protocol=pickle.HIGHEST_PROTOCOL)
+    # Predictions on the training rows let the worker check that the saved model loads and predicts.
+    np.save(
+        io / "pred_0.npy",
+        _predict(model, add_derived(job["X_train"], derived), spec["task"], spec.get("n_classes") or 0),
+        allow_pickle=False,
+    )
+    (io / "sandbox_meta.json").write_text(json.dumps({"jobs": [{"fit_seconds": fit_s}]}), encoding="utf-8")
+    return 0
+
+
+def predict_saved(io: Path, spec: dict[str, Any]) -> int:
+    """Load a model saved by :func:`export` and predict new rows."""
+    from hypotrek import models
+
+    if spec["model"]["kind"] == "code":
+        # Classes defined in agent code are pickled by reference to their module, which
+        # load_code_module registers under a fixed name.
+        models.load_code_module(spec["model"]["path"])
+    with open(io / "model.pkl", "rb") as f:
+        model = pickle.load(f)
+    X = add_derived(spec["jobs"][0]["X_eval"], spec.get("derived", {}))
+    np.save(
+        io / "pred_0.npy", _predict(model, X, spec["task"], spec.get("n_classes") or 0), allow_pickle=False
+    )
+    (io / "sandbox_meta.json").write_text(json.dumps({"jobs": []}), encoding="utf-8")
+    return 0
+
+
 def main(io_dir: str) -> int:
     io = Path(io_dir)
     # task.pkl is written by the trusted worker for this child only. Data flows
@@ -88,9 +135,14 @@ def main(io_dir: str) -> int:
     # so the trusted side never unpickles anything produced by untrusted code.
     with open(io / "task.pkl", "rb") as f:
         spec = pickle.load(f)
+    mode = spec.get("mode", "cv")
     seed = int(spec["seed"])
     random.seed(seed)
     np.random.seed(seed % (2**32))
+    if mode == "export":
+        return export(io, spec)
+    if mode == "predict":
+        return predict_saved(io, spec)
     task = spec["task"]
     n_classes = spec.get("n_classes") or 0
     derived = spec.get("derived", {})

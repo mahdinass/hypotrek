@@ -21,6 +21,7 @@ _ID_PREFIXES = {
     "holdout": "he",
     "finding": "fi",
     "note": "no",
+    "model": "md",
 }
 
 

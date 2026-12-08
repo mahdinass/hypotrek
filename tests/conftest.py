@@ -33,7 +33,7 @@ def lab(tmp_path: Path) -> Lab:
 @pytest.fixture
 def offline_lab(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> Lab:
     """A lab whose experiment launches do not start worker processes."""
-    monkeypatch.setattr(lab, "_spawn_worker", lambda kind, entity_id: None)
+    monkeypatch.setattr(lab, "_spawn_worker", lambda kind, entity_id, **kw: None)
     return lab
 
 

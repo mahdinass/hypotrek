@@ -117,7 +117,7 @@ List a study's hypotheses with predictions, linked runs, and verdicts.
 | parameter | type | required | description |
 |---|---|---|---|
 | `study_id` | string | yes |  |
-| `status` | `proposed` \| `testing` \| `supported` \| `refuted` \| `inconclusive` |  |  |
+| `status` | `proposed` \| `testing` \| `supported` \| `refuted` \| `inconclusive` \| `withdrawn` |  |  |
 
 ### `hypothesis_conclude`
 
@@ -133,6 +133,17 @@ the pre-registered min_effect. A concluded hypothesis is final; refine it with a
 | `reasoning` | string | yes | Your interpretation of the evidence |
 | `verdict` | `supported` \| `refuted` \| `inconclusive` |  | Omit to accept the statistical verdict |
 | `override_reason` | string |  | Required if verdict differs from statistics |
+
+### `hypothesis_withdraw`
+
+Close an open hypothesis without a verdict, for example when its experiment could not be
+run. Refused once a run under the hypothesis has succeeded (conclude it instead). Withdrawals
+are recorded and shown in the report.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `hypothesis_id` | string | yes |  |
+| `reason` | string | yes | Why it is withdrawn, e.g. the experiment cannot run |
 
 ## Experiments
 
@@ -227,16 +238,59 @@ development split. Use the results to form the next hypothesis.
 
 ## Confirmation
 
+### `study_audit`
+
+Check whether a study's conclusions are proportional to its evidence before reporting:
+supported hypotheses that lose significance after Holm correction, overridden or post-hoc
+verdicts, findings more confident than their evidence, use of leaky columns, repeated or
+exposed holdout use, unaddressed repeated-entity structure, and flagged experiment code.
+Also estimates how optimistic the best CV score is after picking it among many runs
+(bootstrap bias-corrected CV). Takes a few seconds on large studies.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+
 ### `holdout_evaluate`
 
 Confirmatory evaluation on the sealed holdout. Refits the run's exact spec on the whole
-development split and scores it on the holdout. Strictly budgeted (default 2 per study):
-use it once at the end, not to choose between models.
+development split and scores it on the holdout. Strictly budgeted (default 2), and the
+budget is shared by every study on the same data: use it once at the end, not to choose
+between models.
 
 | parameter | type | required | description |
 |---|---|---|---|
 | `run_id` | string | yes |  |
 | `justification` | string | yes | Why this run is the final candidate (pre-registers the choice) |
+
+## Final models
+
+### `model_export`
+
+Turn a run into a deployable model: fit its exact spec once on all registered rows
+(development split, plus the holdout unless include_holdout=false) and save it in the lab.
+Fitting is asynchronous; poll with run_status(model_id). Then use model_predict.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `run_id` | string | yes | The run whose exact spec becomes the final model |
+| `include_holdout` | bool |  | Also train on the holdout rows (usual after confirmation) (default `True`) |
+
+### `model_predict`
+
+Predict new rows with an exported model. The input needs the model's feature columns
+(extra columns are ignored, the target is not needed). The output has the identifier columns
+found in the input, `prediction`, and `proba_<class>` columns for classification.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `model_id` | string | yes |  |
+| `input_path` | string | yes | Absolute path to a CSV or Parquet file of new rows |
+| `output_path` | string |  | Absolute path for a CSV of predictions; omit for a preview |
+
+### `model_list`
+
+List exported models with the run each one comes from.
 
 ## Memory
 

@@ -39,6 +39,12 @@ class LabPaths:
     def splits(self, dataset_id: str) -> Path:
         return self.dataset_dir(dataset_id) / "cv_splits.npz"
 
+    def row_hashes(self, dataset_id: str) -> Path:
+        return self.dataset_dir(dataset_id) / "row_hashes.npz"
+
+    def model_dir(self, model_id: str) -> Path:
+        return self.root / "models" / model_id
+
     def holdout(self, dataset_id: str) -> Path:
         return self.root / "vault" / f"{dataset_id}.holdout.enc"
 
@@ -53,7 +59,7 @@ class LabPaths:
         return self.root / "reports"
 
     def ensure(self) -> None:
-        for sub in ("datasets", "vault", "runs", "code", "reports"):
+        for sub in ("datasets", "vault", "runs", "code", "reports", "models"):
             (self.root / sub).mkdir(parents=True, exist_ok=True)
         gitignore = self.root / ".gitignore"
         if not gitignore.exists():
