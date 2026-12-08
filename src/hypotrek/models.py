@@ -375,3 +375,13 @@ def load_code_module(path: str) -> Any:
     if not hasattr(module, "build_model"):
         raise HypoTrekError("Model code must define build_model(params: dict, schema: dict) -> estimator")
     return module
+
+
+class RefitOnLoad:
+    """Stand-in for a fitted model that cannot be pickled (for example, code that uses a function
+    defined inside ``build_model``). It keeps the training rows instead; the sandbox rebuilds the
+    model from the same specification and seed and fits it again before predicting. Fits are
+    deterministic for a fixed seed, so the predictions match those of the original fit."""
+
+    def __init__(self, X: Any, y: Any, reason: str) -> None:
+        self.X, self.y, self.reason = X, y, reason

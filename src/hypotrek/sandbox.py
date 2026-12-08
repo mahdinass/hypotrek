@@ -89,6 +89,8 @@ def _predict(model: Any, X: pd.DataFrame, task: str, n_classes: int) -> np.ndarr
 
 def export(io: Path, spec: dict[str, Any]) -> int:
     """Fit once on all given rows and pickle the fitted model for later prediction."""
+    from hypotrek import models
+
     derived = spec.get("derived", {})
     numeric = list(spec["numeric"]) + list(derived)
     job = spec["jobs"][0]
@@ -98,15 +100,25 @@ def export(io: Path, spec: dict[str, Any]) -> int:
         warnings.simplefilter("ignore")
         model.fit(add_derived(job["X_train"], derived), job["y_train"])
     fit_s = time.perf_counter() - t0
-    with open(io / "model.pkl", "wb") as f:
-        pickle.dump(model, f, protocol=pickle.HIGHEST_PROTOCOL)
+    meta: dict[str, Any] = {"jobs": [{"fit_seconds": fit_s}]}
+    try:
+        blob = pickle.dumps(model, protocol=pickle.HIGHEST_PROTOCOL)
+    except (pickle.PicklingError, AttributeError, TypeError) as e:
+        # Unpicklable models (closures, lambdas, open handles) are refitted at prediction time.
+        blob = pickle.dumps(
+            models.RefitOnLoad(job["X_train"], job["y_train"], f"{type(e).__name__}: {e}"),
+            protocol=pickle.HIGHEST_PROTOCOL,
+        )
+        meta["refit_on_predict"] = f"The fitted model could not be saved ({type(e).__name__}: {e}); "
+        meta["refit_on_predict"] += "it is refitted from the stored training rows at each prediction."
+    (io / "model.pkl").write_bytes(blob)
     # Predictions on the training rows let the worker check that the saved model loads and predicts.
     np.save(
         io / "pred_0.npy",
         _predict(model, add_derived(job["X_train"], derived), spec["task"], spec.get("n_classes") or 0),
         allow_pickle=False,
     )
-    (io / "sandbox_meta.json").write_text(json.dumps({"jobs": [{"fit_seconds": fit_s}]}), encoding="utf-8")
+    (io / "sandbox_meta.json").write_text(json.dumps(meta), encoding="utf-8")
     return 0
 
 
@@ -120,7 +132,14 @@ def predict_saved(io: Path, spec: dict[str, Any]) -> int:
         models.load_code_module(spec["model"]["path"])
     with open(io / "model.pkl", "rb") as f:
         model = pickle.load(f)
-    X = add_derived(spec["jobs"][0]["X_eval"], spec.get("derived", {}))
+    derived = spec.get("derived", {})
+    if isinstance(model, models.RefitOnLoad):
+        stored = model
+        model = build(spec, list(spec["numeric"]) + list(derived), list(spec["categorical"]))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            model.fit(add_derived(stored.X, derived), stored.y)
+    X = add_derived(spec["jobs"][0]["X_eval"], derived)
     np.save(
         io / "pred_0.npy", _predict(model, X, spec["task"], spec.get("n_classes") or 0), allow_pickle=False
     )

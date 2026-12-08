@@ -291,3 +291,35 @@ def test_run_over_memory_limit_is_stopped(lab: Lab) -> None:
     out = wait_done(lab, lab.run_experiment(sid, "hog", code=MEMORY_HOG_MODEL)["run_id"])
     assert out["status"] == "failed"
     assert "memory" in out["error"]
+
+
+CLOSURE_MODEL = """
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
+
+
+def build_model(params, schema):
+    cols = schema["numeric"][:5]
+
+    def first_columns(X):  # a nested function: the fitted pipeline cannot be pickled
+        return X[cols].fillna(0)
+
+    return make_pipeline(FunctionTransformer(first_columns), StandardScaler(), LogisticRegression())
+"""
+
+
+@pytest.mark.slow
+def test_unpicklable_model_is_refitted_at_prediction(lab: Lab, tmp_path: Path) -> None:
+    reg = lab.register_dataset("bc", "sklearn:breast_cancer", folds=2, repeats=1)
+    sid = lab.create_study("closure", "o", reg["dataset_id"])["study_id"]
+    run = wait_done(lab, lab.run_experiment(sid, "closure", code=CLOSURE_MODEL)["run_id"])
+    assert run["status"] == "succeeded", run
+    m = wait_done(lab, lab.export_model(run["run_id"], wait_seconds=0)["model_id"])
+    assert m["status"] == "succeeded", m
+    assert "refitted" in m["refit_on_predict"]
+    X, _ = __import__("sklearn.datasets", fromlist=["x"]).load_breast_cancer(return_X_y=True, as_frame=True)
+    first = pd.read_csv(lab.predict(m["model_id"], X.head(30), str(tmp_path / "a.csv"))["output"])
+    again = pd.read_csv(lab.predict(m["model_id"], X.head(30), str(tmp_path / "b.csv"))["output"])
+    assert np.allclose(first.filter(like="proba_"), again.filter(like="proba_"))
+    assert lab.verify()["ok"]

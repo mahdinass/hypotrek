@@ -503,7 +503,7 @@ def execute_export(lab: Lab, model_id: str) -> None:
             payload["mode"] = "export"
             payload["jobs"] = [{"X_train": data[cols], "y_train": _encode_target(ds, data[ds["target"]])}]
             timeout = float(s["budget"]["run_timeout_seconds"])
-            seconds, _ = _run_sandbox(lab, io_dir, payload, timeout, lambda: False)
+            seconds, export_meta = _run_sandbox(lab, io_dir, payload, timeout, lambda: False)
             n_classes = payload["n_classes"]
             _load_pred(io_dir / "pred_0.npy", len(data), ds["task"], n_classes)
             artifact = io_dir / "model.pkl"
@@ -531,6 +531,7 @@ def execute_export(lab: Lab, model_id: str) -> None:
                 "dev_hash": ds["dev_hash"],
                 "holdout_hash": ds["holdout_hash"] if m["include_holdout"] else None,
                 "artifact_sha256": sha256_file(out_dir / "model.pkl"),
+                "refit_on_predict": export_meta.get("refit_on_predict"),
                 "hypotrek": __version__,
                 "python": platform.python_version(),
                 "packages": _package_versions(),

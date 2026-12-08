@@ -1669,6 +1669,8 @@ class Lab:
         if m["status"] == "succeeded":
             man = m["manifest"]
             out["training_rows"] = man["training_rows"]
+            if man.get("refit_on_predict"):
+                out["refit_on_predict"] = man["refit_on_predict"]
             out["features"] = man["features"]
             out["artifact"] = str(self.paths.model_dir(model_id) / "model.pkl")
             out["next"] = "Call model_predict with a CSV or Parquet file of new rows to get predictions."
