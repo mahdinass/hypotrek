@@ -64,6 +64,23 @@ def test_leakage_flagged_on_launch(offline_lab: Lab, study: str) -> None:
     assert "notes" not in clean
 
 
+def test_leaky_runs_rank_below_clean_runs(offline_lab: Lab, study: str) -> None:
+    leaky = offline_lab.run_experiment(study, "with leak", model="linear")["run_id"]
+    clean = offline_lab.run_experiment(
+        study, "without leak", model="linear", exclude_features=["retention_offer_accepted"]
+    )["run_id"]
+    # Simulate finished runs: the leaky one scores far higher.
+    with offline_lab.ledger.tx() as con:
+        for run_id, auc in ((leaky, 0.98), (clean, 0.84)):
+            con.execute(
+                "UPDATE runs SET status = 'succeeded', metrics = ? WHERE id = ?",
+                (f'{{"roc_auc": {{"mean": {auc}, "std": 0.01}}}}', run_id),
+            )
+    board = offline_lab.study_status(study)["leaderboard"]
+    assert [r["run_id"] for r in board] == [clean, leaky]
+    assert "warning" in board[1] and "warning" not in board[0]
+
+
 @pytest.mark.parametrize(
     "expr",
     ["__import__('os').system('echo hi')", "age.__class__", "open('x')", "unknown_column + 1", "lambda: 1"],

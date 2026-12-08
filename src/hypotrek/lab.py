@@ -483,7 +483,16 @@ class Lab:
             "SELECT * FROM runs WHERE study_id = ? AND status = 'succeeded'", (study["id"],)
         )
         rows = [r for r in rows if r["metrics"] and r["metrics"].get(metric, {}).get("mean") is not None]
-        rows.sort(key=lambda r: r["metrics"][metric]["mean"], reverse=metrics.higher_is_better(metric))
+        # Runs that use columns flagged as possible leakage rank below every clean run, so an
+        # inflated score never tops the leaderboard. They stay listed, with a warning.
+        sign = -1.0 if metrics.higher_is_better(metric) else 1.0
+        flagged = self._flagged_columns(study["id"])
+        rows.sort(
+            key=lambda r: (
+                bool(flagged & set(r["spec"]["resolved_features"]["all"])),
+                sign * r["metrics"][metric]["mean"],
+            )
+        )
         return [self._run_summary(r, metric) for r in rows[:limit]]
 
     def _run_summary(self, r: dict[str, Any], metric: str | None = None) -> dict[str, Any]:

@@ -75,9 +75,17 @@ def render(lab: Any, study_id: str) -> str:
     L.append("")
 
     ok = [r for r in runs if r["status"] == "succeeded" and r["metrics"]]
+    leak_cols = {w["column"] for w in ds["warnings"] if w.get("type") == "possible_target_leakage"}
+
+    def uses_leak(r: dict) -> bool:
+        return bool(leak_cols & set(r["spec"]["resolved_features"]["all"]))
+
+    sign = -1.0 if hib else 1.0
     ok.sort(
-        key=lambda r: r["metrics"][metric]["mean"] if r["metrics"][metric]["mean"] is not None else 0,
-        reverse=hib,
+        key=lambda r: (
+            uses_leak(r),
+            sign * (r["metrics"][metric]["mean"] if r["metrics"][metric]["mean"] is not None else 0),
+        )
     )
     L.append("## Leaderboard (cross-validation)")
     L.append("")
@@ -90,7 +98,7 @@ def render(lab: Any, study_id: str) -> str:
             rows.append(
                 [
                     r["id"],
-                    r["name"],
+                    r["name"] + (" (uses possible-leakage columns)" if uses_leak(r) else ""),
                     r["role"],
                     label,
                     f"{mm['mean']:.4f} ± {mm['std']:.4f}",
@@ -99,6 +107,9 @@ def render(lab: Any, study_id: str) -> str:
                 ]
             )
         L.append(_table(["run", "name", "role", "model", metric, "hypothesis", "seconds"], rows))
+        if any(uses_leak(r) for r in ok):
+            L.append("")
+            L.append("Runs that use columns flagged as possible leakage are ranked after all other runs.")
     else:
         L.append("No successful runs.")
     failed = [r for r in runs if r["status"] in ("failed", "timeout")]
