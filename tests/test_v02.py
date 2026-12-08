@@ -252,3 +252,42 @@ def test_adversarial_dataset_is_flagged(offline_lab: Lab, tmp_path: Path) -> Non
     assert "repeated_entities" in types
     leaks = [w for w in reg["warnings"] if w["type"] == "possible_target_leakage"]
     assert any(w["column"] == "followup_flag" for w in leaks)
+
+
+MEMORY_HOG_MODEL = """
+import numpy as np
+from sklearn.dummy import DummyClassifier
+
+
+class Hog(DummyClassifier):
+    def fit(self, X, y):
+        self.blob = np.ones((40, 1024, 1024))  # about 320 MB
+        import time; time.sleep(3)
+        return super().fit(X, y)
+
+
+def build_model(params, schema):
+    return Hog()
+"""
+
+
+def test_memory_limit_helpers() -> None:
+    import os
+
+    from hypotrek import limits
+
+    assert (limits.total_memory_bytes() or 0) > 2**28
+    rss = limits.rss_bytes(os.getpid())
+    assert rss is not None and rss > 2**20
+    assert limits.default_memory_limit_mb(4) >= 1024
+
+
+@pytest.mark.slow
+def test_run_over_memory_limit_is_stopped(lab: Lab) -> None:
+    lab.config["settings"]["memory_limit_mb"] = 200
+    lab.paths.config.write_text(__import__("json").dumps(lab.config), encoding="utf-8")
+    reg = lab.register_dataset("bc", "sklearn:breast_cancer", folds=2, repeats=1)
+    sid = lab.create_study("mem", "o", reg["dataset_id"])["study_id"]
+    out = wait_done(lab, lab.run_experiment(sid, "hog", code=MEMORY_HOG_MODEL)["run_id"])
+    assert out["status"] == "failed"
+    assert "memory" in out["error"]

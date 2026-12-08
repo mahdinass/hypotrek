@@ -36,7 +36,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from hypotrek import __version__, datasets, metrics
+from hypotrek import __version__, datasets, limits, metrics
 from hypotrek.errors import HypoTrekError, IntegrityError
 from hypotrek.lab import Lab, result_message
 from hypotrek.security import sandbox_env
@@ -132,6 +132,10 @@ def _run_sandbox(
     with open(io_dir / "task.pkl", "wb") as f:
         pickle.dump(payload, f, protocol=pickle.HIGHEST_PROTOCOL)
     threads = int(lab.settings.get("threads_per_run", 2))
+    limit_mb = lab.settings.get("memory_limit_mb")
+    if limit_mb is None:
+        limit_mb = limits.default_memory_limit_mb(int(lab.settings.get("max_concurrent_runs", 2)))
+    memory_limit = int(limit_mb) * 2**20 if limit_mb else 0
     env = sandbox_env(io_dir, threads, int(payload["seed"]))
     log_path = io_dir.parent / "sandbox.log"
     cmd = [sys.executable, "-m", "hypotrek.sandbox", str(io_dir)]
@@ -150,11 +154,25 @@ def _run_sandbox(
             kwargs["start_new_session"] = True
         proc = subprocess.Popen(cmd, **kwargs)
         last_check = 0.0
+        peak, last_mem = 0, -1.0
         while proc.poll() is None:
             elapsed = time.perf_counter() - t0
             if elapsed > timeout:
                 _kill_tree(proc)
                 raise _Timeout(f"Run exceeded its {timeout:.0f} s timeout and was stopped.")
+            rss = 0
+            if elapsed - last_mem >= 1.0:
+                last_mem = elapsed
+                rss = limits.tree_rss_bytes(proc.pid) or 0
+                peak = max(peak, rss)
+            if memory_limit and rss > memory_limit:
+                _kill_tree(proc)
+                raise HypoTrekError(
+                    f"Run used {rss / 2**20:.0f} MB of memory, over the lab's limit of "
+                    f"{memory_limit / 2**20:.0f} MB, and was stopped. Reduce the data the model holds "
+                    "(fewer features, smaller ensembles, no dense one-hot of high-cardinality columns), "
+                    "or raise settings.memory_limit_mb in lab.json."
+                )
             if elapsed - last_check > 2.0:
                 last_check = elapsed
                 if cancel_check():
@@ -167,6 +185,8 @@ def _run_sandbox(
         raise HypoTrekError("Experiment code failed:\n" + "\n".join(tail))
     meta_path = io_dir / "sandbox_meta.json"
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    if peak:
+        meta["peak_memory_mb"] = round(peak / 2**20, 1)
     return seconds, meta
 
 
@@ -284,6 +304,7 @@ def execute_run(lab: Lab, run_id: str) -> None:
                 "fit_seconds_mean": float(np.mean([j["fit_seconds"] for j in meta.get("jobs", [])] or [0])),
                 "n_model_inputs": (meta.get("jobs") or [{}])[0].get("n_model_inputs"),
                 "sandbox_warnings": meta.get("warnings", []),
+                "peak_memory_mb": meta.get("peak_memory_mb"),
                 "evaluated_splits": len(pairs),
             }
             if perm_cols:
