@@ -1,0 +1,513 @@
+"""HypoTrek MCP server: the research lab exposed as tools any MCP agent can use."""
+
+from __future__ import annotations
+
+import functools
+import os
+from collections.abc import Callable
+from typing import Annotated, Any, Literal, TypeVar
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from pydantic import Field
+
+from hypotrek import __version__, models
+from hypotrek.errors import HypoTrekError
+from hypotrek.lab import Lab
+from hypotrek.protocol import PROTOCOL, SERVER_INSTRUCTIONS, session_prompt
+
+F = TypeVar("F", bound=Callable[..., Any])
+
+READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
+WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
+
+
+def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPServer:
+    """Create the MCP server bound to one lab directory."""
+    mcp = MCPServer(
+        name="hypotrek",
+        title="HypoTrek research lab",
+        description="Hypothesis-driven, reproducible machine learning research for AI agents.",
+        instructions=SERVER_INSTRUCTIONS,
+        version=__version__,
+    )
+    state: dict[str, Lab] = {}
+    configured_actor = actor or os.environ.get("HYPOTREK_ACTOR")
+
+    def lab_for(ctx: Context | None) -> Lab:
+        if "lab" not in state:
+            state["lab"] = Lab.open(lab_root, create=True)
+        lab = state["lab"]
+        name = configured_actor
+        if not name and ctx is not None:
+            try:
+                params = ctx.session.client_params
+                if params is not None and params.client_info is not None:
+                    name = params.client_info.name
+            except Exception:
+                name = None
+        lab.actor = name or "agent"
+        return lab
+
+    def tool(annotations: ToolAnnotations) -> Callable[[F], F]:
+        def deco(fn: F) -> F:
+            @functools.wraps(fn)
+            def wrapper(*args: Any, **kwargs: Any) -> Any:
+                try:
+                    return fn(*args, **kwargs)
+                except HypoTrekError as e:
+                    raise ToolError(str(e)) from e
+                except FileNotFoundError as e:
+                    raise ToolError(f"File not found: {e.filename}") from e
+
+            mcp.tool(annotations=annotations)(wrapper)
+            return fn
+
+        return deco
+
+    # ------------------------------------------------------------------ orientation
+    @tool(READ)
+    def lab_overview(ctx: Context) -> dict[str, Any]:
+        """Start here. Lists datasets, studies (with best run and budget use), and active runs.
+
+        Call this at the start of every session to resume previous work: everything a past session
+        (or another agent) did is in the lab.
+        """
+        return lab_for(ctx).overview()
+
+    @tool(READ)
+    def models_catalog(
+        ctx: Context,
+        task: Annotated[
+            Literal["binary", "multiclass", "regression"] | None, Field(description="Filter by task")
+        ] = None,
+    ) -> dict[str, Any]:
+        """List built-in model families, their key parameters, and preprocessing options.
+
+        For anything not in the catalog (custom architectures, feature pipelines, PyTorch via a
+        scikit-learn wrapper), use code mode in experiment_run.
+        """
+        return {
+            "models": models.catalog_view(task),
+            "preprocessing_options": models.PREPROCESSING_DEFAULTS,
+            "preprocessing_notes": "scale='auto' standardizes only for scale-sensitive models. "
+            "polynomial_degree=2 adds pairwise interactions of numeric features.",
+            "code_mode": (
+                "Pass code='...' defining build_model(params: dict, schema: dict) that returns an unfitted "
+                "scikit-learn compatible estimator (fit/predict, plus predict_proba for classification). "
+                "schema has task, classes, numeric, categorical, features, seed. Include your own "
+                "preprocessing in the estimator (e.g. a Pipeline) so it is fitted inside each fold."
+            ),
+        }
+
+    # ------------------------------------------------------------------ data
+    @tool(WRITE)
+    def dataset_register(
+        ctx: Context,
+        name: Annotated[str, Field(description="Unique short name, e.g. 'churn'")],
+        source: Annotated[
+            str,
+            Field(
+                description="Absolute path to .csv/.tsv/.parquet, or 'sklearn:<name>' (breast_cancer, iris, "
+                "wine, diabetes, digits, california_housing), 'openml:<id>', or 'synthetic:<churn|friedman>'"
+            ),
+        ],
+        target: Annotated[str | None, Field(description="Target column (required for files)")] = None,
+        task: Annotated[
+            Literal["binary", "multiclass", "regression"] | None, Field(description="Inferred if omitted")
+        ] = None,
+        holdout_fraction: Annotated[
+            float, Field(description="Fraction sealed as confirmatory holdout")
+        ] = 0.2,
+        folds: Annotated[int, Field(description="CV folds on the development split")] = 5,
+        repeats: Annotated[int, Field(description="CV repeats (ignored for group/time splits)")] = 2,
+        group_column: Annotated[
+            str | None, Field(description="Keep rows of one entity together in splits")
+        ] = None,
+        time_column: Annotated[
+            str | None, Field(description="Split by time: hold out the latest rows")
+        ] = None,
+        id_columns: Annotated[list[str] | None, Field(description="Identifier columns to exclude")] = None,
+        drop_columns: Annotated[list[str] | None, Field(description="Columns to remove entirely")] = None,
+        seed: int = 42,
+        description: str | None = None,
+    ) -> dict[str, Any]:
+        """Register a dataset: seal a holdout split, freeze CV folds, and scan for leakage.
+
+        The holdout is encrypted and only usable through holdout_evaluate. Every experiment on this
+        dataset is scored on the same frozen folds, which makes run comparisons paired and fair.
+        Datasets are immutable; register a new name for a different split or cleaning.
+        """
+        return lab_for(ctx).register_dataset(
+            name,
+            source,
+            target,
+            task,
+            holdout_fraction,
+            folds,
+            repeats,
+            group_column,
+            time_column,
+            id_columns,
+            drop_columns,
+            seed,
+            description,
+        )
+
+    @tool(READ)
+    def dataset_list(ctx: Context) -> list[dict[str, Any]]:
+        """List registered datasets with task, size, CV protocol, and warning count."""
+        return lab_for(ctx).list_datasets()
+
+    @tool(READ)
+    def dataset_profile(
+        ctx: Context,
+        dataset: Annotated[str, Field(description="Dataset id or name")],
+        columns: Annotated[
+            list[str] | None,
+            Field(description="Up to 10 columns for a detailed target breakdown (binned rates or means)"),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Profile the development split: column types, missingness, target balance, per-feature
+        univariate signal, leakage warnings. Pass columns=[...] to see how the target varies across
+        a column's values, which is how you find non-linear effects and interactions worth testing.
+        """
+        return lab_for(ctx).dataset_profile(dataset, columns)
+
+    # ------------------------------------------------------------------ studies
+    @tool(WRITE)
+    def study_create(
+        ctx: Context,
+        title: str,
+        objective: Annotated[str, Field(description="The research question in plain language")],
+        dataset: Annotated[str, Field(description="Dataset id or name")],
+        metric: Annotated[
+            str | None,
+            Field(
+                description="Primary metric, fixed for the study. Default: roc_auc (binary), log_loss "
+                "(multiclass), rmse (regression). Others: accuracy, balanced_accuracy, f1_macro, brier, mae, r2"
+            ),
+        ] = None,
+        max_runs: int | None = None,
+        max_compute_seconds: int | None = None,
+        run_timeout_seconds: int | None = None,
+        max_holdout_evaluations: int | None = None,
+    ) -> dict[str, Any]:
+        """Open a study: a research question on one dataset with a pre-declared primary metric and a
+        compute budget (defaults: 200 runs, 7200 s compute, 900 s per run, 2 holdout evaluations).
+        """
+        budget = {
+            k: v
+            for k, v in {
+                "max_runs": max_runs,
+                "max_compute_seconds": max_compute_seconds,
+                "run_timeout_seconds": run_timeout_seconds,
+                "max_holdout_evaluations": max_holdout_evaluations,
+            }.items()
+            if v is not None
+        }
+        return lab_for(ctx).create_study(title, objective, dataset, metric, budget)
+
+    @tool(READ)
+    def study_status(ctx: Context, study_id: str) -> dict[str, Any]:
+        """Full state of a study: budget, leaderboard, hypotheses and verdicts, findings, recent notes,
+        holdout use, and hints about what is missing (e.g. no baseline yet).
+        """
+        return lab_for(ctx).study_status(study_id)
+
+    # ------------------------------------------------------------------ hypotheses
+    @tool(WRITE)
+    def hypothesis_propose(
+        ctx: Context,
+        study_id: str,
+        statement: Annotated[
+            str,
+            Field(
+                description="Specific, falsifiable claim, e.g. 'Adding an interaction "
+                "between contract type and support calls improves ROC AUC'"
+            ),
+        ],
+        rationale: Annotated[str, Field(description="Evidence or reasoning that motivates it")],
+        expect: Annotated[
+            Literal["improvement", "degradation", "no_improvement"],
+            Field(description="Predicted direction of the candidate vs its reference run"),
+        ] = "improvement",
+        min_effect: Annotated[
+            float, Field(description="Smallest effect that matters, in metric units")
+        ] = 0.0,
+        metric: Annotated[str | None, Field(description="Defaults to the study's primary metric")] = None,
+        parent_id: Annotated[str | None, Field(description="Hypothesis this one refines")] = None,
+    ) -> dict[str, Any]:
+        """Pre-register a hypothesis BEFORE running the experiments that test it. The prediction is
+        stored with a timestamp; conclusions drawn from runs launched earlier are flagged as post-hoc.
+        Warns about similar hypotheses tested before, including refuted ones.
+        """
+        return lab_for(ctx).propose_hypothesis(
+            study_id, statement, rationale, expect, min_effect, metric, parent_id
+        )
+
+    @tool(READ)
+    def hypothesis_list(
+        ctx: Context,
+        study_id: str,
+        status: Annotated[
+            Literal["proposed", "testing", "supported", "refuted", "inconclusive"] | None, Field()
+        ] = None,
+    ) -> list[dict[str, Any]]:
+        """List a study's hypotheses with predictions, linked runs, and verdicts."""
+        return lab_for(ctx).list_hypotheses(study_id, status)
+
+    @tool(WRITE)
+    def hypothesis_conclude(
+        ctx: Context,
+        hypothesis_id: str,
+        candidate_run: Annotated[str, Field(description="Run that embodies the hypothesis")],
+        reference_run: Annotated[str, Field(description="Run it is compared against (e.g. best baseline)")],
+        reasoning: Annotated[str, Field(description="Your interpretation of the evidence")],
+        verdict: Annotated[
+            Literal["supported", "refuted", "inconclusive"] | None,
+            Field(description="Omit to accept the statistical verdict"),
+        ] = None,
+        override_reason: Annotated[
+            str | None, Field(description="Required if verdict differs from statistics")
+        ] = None,
+    ) -> dict[str, Any]:
+        """Conclude a hypothesis from evidence. HypoTrek runs a corrected paired t-test over the
+        identical CV folds of both runs and derives the verdict from the confidence interval versus
+        the pre-registered min_effect. A concluded hypothesis is final; refine it with a new one.
+        """
+        return lab_for(ctx).conclude_hypothesis(
+            hypothesis_id, candidate_run, reference_run, reasoning, verdict, override_reason
+        )
+
+    # ------------------------------------------------------------------ experiments
+    @tool(WRITE)
+    def experiment_run(
+        ctx: Context,
+        study_id: str,
+        name: Annotated[str, Field(description="Short descriptive name")],
+        model: Annotated[str | None, Field(description="Catalog model name (see models_catalog)")] = None,
+        params: Annotated[dict[str, Any] | None, Field(description="Estimator parameters")] = None,
+        preprocessing: Annotated[
+            dict[str, Any] | None,
+            Field(
+                description="Catalog models only: numeric_impute, scale, categorical, missing_indicators, "
+                "polynomial_degree, min_category_frequency"
+            ),
+        ] = None,
+        code: Annotated[
+            str | None,
+            Field(description="Code mode: Python source defining build_model(params, schema) -> estimator"),
+        ] = None,
+        code_path: Annotated[str | None, Field(description="Code mode: absolute path to such a file")] = None,
+        include_features: Annotated[list[str] | None, Field(description="Use only these columns")] = None,
+        exclude_features: Annotated[list[str] | None, Field(description="Drop these columns")] = None,
+        derived_features: Annotated[
+            dict[str, str] | None,
+            Field(
+                description="New numeric columns from row-wise expressions over numeric columns, e.g. "
+                "{'charge_per_month': 'total_charges / (tenure_months + 1)'}. Functions: log, log1p, exp, "
+                "sqrt, abs"
+            ),
+        ] = None,
+        hypothesis_id: Annotated[str | None, Field(description="Hypothesis this run tests")] = None,
+        role: Annotated[Literal["baseline", "candidate", "ablation", "exploration"], Field()] = "exploration",
+        seed: int = 0,
+        compute_importance: Annotated[bool, Field(description="Permutation importance on split 0")] = True,
+        allow_duplicate: bool = False,
+        timeout_seconds: Annotated[
+            int | None, Field(description="Per-run timeout (capped by budget)")
+        ] = None,
+    ) -> dict[str, Any]:
+        """Launch an experiment asynchronously and return its run_id immediately.
+
+        The model is fitted on every frozen training fold inside an isolated subprocess that never
+        sees validation labels; HypoTrek computes all metrics itself. Identical specs are detected
+        and the existing run is returned instead of spending budget. Poll with run_status.
+        """
+        return lab_for(ctx).run_experiment(
+            study_id,
+            name,
+            model,
+            params,
+            preprocessing,
+            code,
+            code_path,
+            include_features,
+            exclude_features,
+            derived_features,
+            hypothesis_id,
+            role,
+            seed,
+            compute_importance,
+            allow_duplicate,
+            timeout_seconds,
+        )
+
+    @tool(READ)
+    def run_status(
+        ctx: Context,
+        run_id: Annotated[str, Field(description="A run id (run_...) or holdout evaluation id (he_...)")],
+        wait_seconds: Annotated[
+            float, Field(description="Block up to this long (max 55) for completion")
+        ] = 0,
+    ) -> dict[str, Any]:
+        """Status, metrics (mean ± std over folds), per-fold scores, permutation importance, and errors
+        for a run. Use wait_seconds to wait for completion instead of polling rapidly.
+        """
+        return lab_for(ctx).run_status(run_id, wait_seconds)
+
+    @tool(READ)
+    def run_list(
+        ctx: Context,
+        study_id: str,
+        status: Annotated[
+            Literal["queued", "running", "succeeded", "failed", "timeout", "cancelled"] | None, Field()
+        ] = None,
+        hypothesis_id: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """List runs of a study, newest first, with their primary metric."""
+        return lab_for(ctx).list_runs(study_id, status, hypothesis_id, limit)
+
+    @tool(WRITE)
+    def run_cancel(ctx: Context, run_id: str) -> dict[str, Any]:
+        """Stop a queued or running experiment."""
+        return lab_for(ctx).cancel_run(run_id)
+
+    @tool(WRITE)
+    def run_reproduce(ctx: Context, run_id: str) -> dict[str, Any]:
+        """Re-execute a run with the identical spec and seed. run_status on the replica reports
+        whether the fold scores were reproduced exactly.
+        """
+        return lab_for(ctx).reproduce_run(run_id)
+
+    @tool(READ)
+    def runs_compare(
+        ctx: Context,
+        candidate_run: str,
+        reference_run: str,
+        metric: Annotated[str | None, Field(description="Defaults to the study's primary metric")] = None,
+    ) -> dict[str, Any]:
+        """Paired comparison of two runs over identical folds (Nadeau-Bengio corrected t-test):
+        mean improvement, 95% CI, p-value, folds won. Use this rather than eyeballing means.
+        """
+        return lab_for(ctx).compare_runs(candidate_run, reference_run, metric)
+
+    @tool(READ)
+    def run_diagnose(
+        ctx: Context,
+        run_id: str,
+        analysis: Annotated[
+            Literal["errors", "slices", "calibration", "importance", "uncertainty", "folds"],
+            Field(
+                description="errors: confusion/largest errors; slices: metric by feature bins; calibration: "
+                "reliability and ECE; importance: permutation importance; uncertainty: confidence vs "
+                "accuracy and instability across CV repeats; folds: per-fold variance"
+            ),
+        ] = "errors",
+        columns: Annotated[list[str] | None, Field(description="Columns for slice analysis")] = None,
+    ) -> dict[str, Any]:
+        """Investigate where and why a model fails, using its out-of-fold predictions on the
+        development split. Use the results to form the next hypothesis.
+        """
+        return lab_for(ctx).diagnose(run_id, analysis, columns)
+
+    # ------------------------------------------------------------------ holdout
+    @tool(WRITE)
+    def holdout_evaluate(
+        ctx: Context,
+        run_id: str,
+        justification: Annotated[
+            str, Field(description="Why this run is the final candidate (pre-registers the choice)")
+        ],
+    ) -> dict[str, Any]:
+        """Confirmatory evaluation on the sealed holdout. Refits the run's exact spec on the whole
+        development split and scores it on the holdout. Strictly budgeted (default 2 per study):
+        use it once at the end, not to choose between models.
+        """
+        return lab_for(ctx).holdout_evaluate(run_id, justification)
+
+    # ------------------------------------------------------------------ memory
+    @tool(WRITE)
+    def finding_record(
+        ctx: Context,
+        study_id: str,
+        statement: Annotated[str, Field(description="A conclusion worth remembering in future sessions")],
+        evidence_runs: list[str] | None = None,
+        evidence_hypotheses: list[str] | None = None,
+        confidence: Literal["low", "medium", "high"] = "medium",
+        tags: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Record a finding backed by evidence (succeeded runs and/or concluded hypotheses). Findings
+        persist across sessions and agents and are searchable with knowledge_search.
+        """
+        return lab_for(ctx).record_finding(
+            study_id, statement, evidence_runs, evidence_hypotheses, confidence, tags
+        )
+
+    @tool(WRITE)
+    def note_add(
+        ctx: Context,
+        study_id: str,
+        text: str,
+        kind: Literal["observation", "idea", "question", "decision", "todo"] = "observation",
+    ) -> dict[str, Any]:
+        """Add to the study's research journal: observations, ideas to try, open questions,
+        decisions and their reasons. Leave todos so the next session can pick up where you stopped.
+        """
+        return lab_for(ctx).add_note(study_id, text, kind)
+
+    @tool(READ)
+    def knowledge_search(
+        ctx: Context,
+        query: str,
+        study_id: Annotated[str | None, Field(description="Limit to one study; default searches all")] = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        """Search everything the lab has learned: hypotheses (with verdicts), findings, notes, and runs
+        (including failed approaches) across all studies. Check before proposing something new.
+        """
+        return lab_for(ctx).knowledge_search(query, study_id, limit)
+
+    # ------------------------------------------------------------------ reporting
+    @tool(WRITE)
+    def study_report(ctx: Context, study_id: str) -> dict[str, Any]:
+        """Generate a Markdown report from the ledger (every number comes from signed records) and
+        save it in the lab's reports folder.
+        """
+        return lab_for(ctx).report(study_id)
+
+    @tool(READ)
+    def ledger_verify(ctx: Context) -> dict[str, Any]:
+        """Verify the signed, hash-chained ledger, all result signatures, and dataset/split hashes."""
+        return lab_for(ctx).verify()
+
+    # ------------------------------------------------------------------ prompts / resources
+    @mcp.prompt(name="research_session", title="Start an autonomous research session")
+    def research_session(objective: str, data: str = "") -> str:
+        """Instructions for running a hypothesis-driven study with HypoTrek."""
+        return session_prompt(objective, data)
+
+    @mcp.resource("hypotrek://protocol", name="protocol", mime_type="text/markdown")
+    def protocol() -> str:
+        """The HypoTrek research protocol."""
+        return PROTOCOL
+
+    return mcp
+
+
+def serve(
+    lab_root: str | None = None,
+    actor: str | None = None,
+    transport: str = "stdio",
+    host: str = "127.0.0.1",
+    port: int = 8765,
+) -> None:
+    server = build_server(lab_root, actor)
+    if transport == "stdio":
+        server.run("stdio")
+    else:
+        server.run("streamable-http", host=host, port=port)
