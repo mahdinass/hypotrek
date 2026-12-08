@@ -33,6 +33,7 @@ IMAGE = "runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404"
 REPO = "https://github.com/mahdinass/hypotrek"
 LEDGER = Path.home() / ".hypotrek-runpod-spend.json"
 MIN_GPU_GB = 16
+MIN_CUDA = "12.8"  # the image is built for CUDA 12.8
 
 
 def spent() -> float:
@@ -56,20 +57,27 @@ def balance() -> float | None:
 
 
 def gpu_candidates() -> list[dict]:
-    gpus = call("GET", "/catalog/gpus")
-    if isinstance(gpus, dict):
-        gpus = gpus.get("gpus", gpus.get("data", []))
-    return sorted(
-        (
-            g
-            for g in gpus
-            if g.get("community")
-            and g.get("manufacturer") == "NVIDIA"  # the image is CUDA
-            and g.get("memory", 0) >= MIN_GPU_GB
-            and (g.get("price") or {}).get("community")
-        ),
-        key=lambda g: g["price"]["community"],
-    )
+    """NVIDIA GPUs with enough memory that RunPod says are available for pods, cheapest first.
+
+    Availability is asked for per cloud, scoped to drivers that support the image's CUDA 12.8.
+    """
+    rows = []
+    for cloud in ("COMMUNITY", "SECURE"):
+        gpus = call(
+            "GET",
+            f"/catalog/gpus?include=AVAILABILITY&product=POD&cloud={cloud}&minCudaVersion={MIN_CUDA}",
+        )["gpus"]
+        for g in gpus:
+            rate = (g.get("price") or {}).get(cloud.lower())
+            if (
+                g.get("manufacturer") == "NVIDIA"
+                and g.get("memory", 0) >= MIN_GPU_GB
+                and rate
+                and g.get("availability") not in (None, "NONE")
+                and "MIG" not in g["id"]  # partitions of a GPU, not a whole one
+            ):
+                rows.append({**g, "cloud": cloud, "rate": rate})
+    return sorted(rows, key=lambda g: g["rate"])
 
 
 def call(method: str, path: str, body: dict | None = None, timeout: float = 60) -> Any:
@@ -133,10 +141,12 @@ def main() -> None:
     bal = balance()
     done = spent()
     print(f"balance ${bal}; spent so far (ledger) ${done:.2f} of ${args.budget:.2f}")
+    if not candidates:
+        print("  no suitable GPU is available right now")
     for g in candidates[:10]:
-        rate = g["price"]["community"]
+        rate = g["rate"]
         print(
-            f"  {g['id']:<32} {g['memory']:>3} GB  ${rate:.2f}/h  "
+            f"  {g['id']:<32} {g['memory']:>3} GB  {g['cloud']:<9} {g['availability']:<6} ${rate:.2f}/h  "
             f"~${rate * args.expected_minutes / 60:.2f} for {args.expected_minutes:.0f} min"
         )
     if args.inspect:
@@ -158,8 +168,8 @@ def main() -> None:
             body = {
                 "name": "hypotrek-gpu-validation",
                 "image": IMAGE,
-                "cloud": "COMMUNITY",
-                "gpu": {"id": g["id"], "count": 1},
+                "cloud": g["cloud"],
+                "gpu": {"id": g["id"], "count": 1, "minCudaVersion": MIN_CUDA},
                 "disk": 30,
             }
             try:
@@ -167,10 +177,10 @@ def main() -> None:
             except SystemExit as e:
                 print(f"{g['id']}: not available ({str(e)[:120]})")
                 continue
-            price = g["price"]["community"]
+            price = g["rate"]
             gpu_name = g.get("name", g["id"])
             started = time.time()
-            print(f"pod {pod} on {g['name']} at ${price}/h", flush=True)
+            print(f"pod {pod} on {g['name']} ({g['cloud']}) at ${price}/h", flush=True)
             break
         if pod is None:
             raise SystemExit("no GPU available")
