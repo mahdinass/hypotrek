@@ -1,11 +1,18 @@
 """Run validate_gpu.py and the PyTorch tests on a rented RunPod GPU, then delete the pod.
 
-    RUNPOD_API_KEY=... python run_on_runpod.py --commit <git sha> [--max-dollars 3]
+    RUNPOD_API_KEY=... python run_on_runpod.py --inspect          # prices, balance, estimate; rents nothing
+    RUNPOD_API_KEY=... python run_on_runpod.py --commit <git sha> [--max-dollars 3] [--budget 5]
 
 HypoTrek does not depend on RunPod; this is just how its GPU support was validated. The key needs
 the pods (read, write), catalog (read) and billing (read) permissions. The script picks the cheapest
 available GPU with at least 16 GB, runs everything through RunPod's exec API (no SSH), copies the
 results back, and deletes the pod in every case, including errors and Ctrl-C. Standard library only.
+
+Budget guards: before renting, it reads the account balance and refuses if the run's cap
+(--max-dollars) is more than the balance or would take the spend recorded in a local ledger
+(~/.hypotrek-runpod-spend.json, never committed) past --budget. The cap is turned into a hard time
+limit at the pod's hourly rate, and each phase has its own timeout. The key is read from the
+environment and never printed or written anywhere.
 """
 
 from __future__ import annotations
@@ -24,6 +31,41 @@ from typing import Any
 API = "https://api.runpod.io/v2"
 IMAGE = "runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404"
 REPO = "https://github.com/mahdinass/hypotrek"
+LEDGER = Path.home() / ".hypotrek-runpod-spend.json"
+MIN_GPU_GB = 16
+
+
+def spent() -> float:
+    if not LEDGER.exists():
+        return 0.0
+    return sum(r.get("estimated_cost", 0.0) for r in json.loads(LEDGER.read_text(encoding="utf-8")))
+
+
+def record(entry: dict) -> None:
+    rows = json.loads(LEDGER.read_text(encoding="utf-8")) if LEDGER.exists() else []
+    rows.append(entry)
+    LEDGER.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+
+
+def balance() -> float | None:
+    b = call("GET", "/billing/balance")
+    for k in ("balance", "clientBalance", "amount"):
+        if isinstance(b, dict) and isinstance(b.get(k), (int, float)):
+            return float(b[k])
+    return None
+
+
+def gpu_candidates() -> list[dict]:
+    gpus = call("GET", "/catalog/gpus")
+    gpus = gpus.get("data", gpus) if isinstance(gpus, dict) else gpus
+    return sorted(
+        (
+            g
+            for g in gpus
+            if g.get("memory", 0) >= MIN_GPU_GB and (g.get("price") or {}).get("community")
+        ),
+        key=lambda g: g["price"]["community"],
+    )
 
 
 def call(method: str, path: str, body: dict | None = None, timeout: float = 60) -> Any:
@@ -72,26 +114,40 @@ def background(pod: str, command: str, log: str, limit_s: float) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--commit", required=True, help="HypoTrek commit to test")
-    ap.add_argument("--max-dollars", type=float, default=3.0, help="stop before the pod could cost more")
+    ap.add_argument("--commit", help="HypoTrek commit to test")
+    ap.add_argument("--inspect", action="store_true", help="show prices, balance and estimate, rent nothing")
+    ap.add_argument("--max-dollars", type=float, default=3.0, help="hard cap for this run")
+    ap.add_argument("--budget", type=float, default=5.0, help="total cap across runs (local ledger)")
+    ap.add_argument("--expected-minutes", type=float, default=30.0, help="for the cost estimate")
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
+    if "RUNPOD_API_KEY" not in os.environ:
+        raise SystemExit("set RUNPOD_API_KEY")
+
+    candidates = gpu_candidates()
+    bal = balance()
+    done = spent()
+    print(f"balance ${bal}; spent so far (ledger) ${done:.2f} of ${args.budget:.2f}")
+    for g in candidates[:10]:
+        rate = g["price"]["community"]
+        print(
+            f"  {g['id']:<32} {g['memory']:>3} GB  ${rate:.2f}/h  "
+            f"~${rate * args.expected_minutes / 60:.2f} for {args.expected_minutes:.0f} min"
+        )
+    if args.inspect:
+        return
+    if not args.commit:
+        raise SystemExit("--commit is required")
+    if bal is not None and args.max_dollars > bal:
+        raise SystemExit(f"cap ${args.max_dollars} is more than the balance ${bal}")
+    if done + args.max_dollars > args.budget:
+        raise SystemExit(f"cap ${args.max_dollars} would exceed the budget (${done:.2f} already spent)")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-
-    gpus = call("GET", "/catalog/gpus")
-    gpus = gpus.get("data", gpus) if isinstance(gpus, dict) else gpus
-    candidates = sorted(
-        (
-            g
-            for g in gpus
-            if g.get("community") and g["memory"] >= 16 and (g.get("price") or {}).get("community")
-        ),
-        key=lambda g: g["price"]["community"],
-    )
     pod = None
     started = None
     price = None
+    gpu_name = None
     try:
         for g in candidates[:8]:
             body = {
@@ -107,11 +163,12 @@ def main() -> None:
                 print(f"{g['id']}: not available ({str(e)[:120]})")
                 continue
             price = g["price"]["community"]
+            gpu_name = g.get("name", g["id"])
+            started = time.time()
             print(f"pod {pod} on {g['name']} at ${price}/h", flush=True)
             break
         if pod is None:
             raise SystemExit("no GPU available")
-        started = time.time()
         limit_s = args.max_dollars / price * 3600
         while True:
             p = call("GET", f"/pods/{pod}")
@@ -121,7 +178,7 @@ def main() -> None:
                         break
                 except SystemExit:
                     pass
-            if time.time() - started > 900:
+            if time.time() - started > min(900, limit_s):
                 raise SystemExit("pod did not start within 15 minutes")
             time.sleep(15)
         print(sh(pod, "nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv")["stdout"])
@@ -155,16 +212,31 @@ def main() -> None:
         print(res)
     finally:
         if pod:
-            call("DELETE", f"/pods/{pod}")
+            deleted = False
+            for attempt in range(5):
+                try:
+                    call("DELETE", f"/pods/{pod}")
+                    deleted = True
+                    break
+                except (SystemExit, OSError) as e:
+                    print(f"delete attempt {attempt + 1} failed: {str(e)[:200]}", flush=True)
+                    time.sleep(10)
+            if not deleted:
+                print(f"!!! COULD NOT DELETE POD {pod}: delete it in the RunPod console now", flush=True)
             hours = (time.time() - (started or time.time())) / 3600
-            print(
-                f"deleted pod {pod}; ran {hours * 60:.1f} min, about ${hours * (price or 0):.2f}", flush=True
-            )
+            # Billing starts at creation; add a minute for the time before it reported RUNNING.
+            cost = (hours + 1 / 60) * (price or 0)
+            print(f"pod {pod} {'deleted' if deleted else 'NOT deleted'}; {hours * 60:.1f} min, ~${cost:.2f}")
             summary = {
+                "commit": args.commit,
+                "gpu": gpu_name,
                 "pod_minutes": round(hours * 60, 1),
                 "price_per_hour": price,
-                "estimated_cost": hours * (price or 0),
+                "estimated_cost": round(cost, 4),
+                "deleted": deleted,
+                "finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             }
+            record(summary)
             (out / "runpod_cost.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
 
