@@ -2,7 +2,8 @@
 
 They exist so that the research loop can be tested end to end without
 downloads, and so that an agent's conclusions can be checked against the
-mechanism that generated the data. Each generator is deterministic for a seed.
+mechanism that generated the data. The descriptions returned to the lab do not
+reveal the mechanism, so agents work blind. Each generator is deterministic for a seed.
 """
 
 from __future__ import annotations
@@ -75,7 +76,9 @@ def churn(n: int = 5000, seed: int = 7) -> tuple[pd.DataFrame, str, str]:
     return (
         df,
         "churned",
-        "Synthetic telecom churn with a planted target leak and a contract x support-calls interaction.",
+        "Synthetic telecom customer churn (binary target 'churned'). The generating mechanism is "
+        "documented in hypotrek/synthetic.py and deliberately not shown here, so that conclusions "
+        "can be checked against it.",
     )
 
 
@@ -90,7 +93,13 @@ def friedman(n: int = 2000, seed: int = 11) -> tuple[pd.DataFrame, str, str]:
     y = y + rng.normal(0, 1.0, size=n)
     df = pd.DataFrame(x, columns=[f"x{i}" for i in range(10)])
     df["y"] = y
-    return df, "y", "Friedman #1: x0..x4 informative (x0*x1 interaction, quadratic x2), x5..x9 noise."
+    return (
+        df,
+        "y",
+        "Synthetic regression with ten uniform features x0..x9 and target y. The generating "
+        "function is documented in hypotrek/synthetic.py and deliberately not shown here, so that "
+        "conclusions can be checked against it.",
+    )
 
 
 GENERATORS: dict[str, Callable[..., tuple[pd.DataFrame, str, str]]] = {
