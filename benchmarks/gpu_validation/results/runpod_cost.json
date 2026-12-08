@@ -1,0 +1,9 @@
+{
+  "commit": "0f7703ced55033b9b7f7fb91e91ecd3db13c9de2",
+  "gpu": "RTX 2000 Ada",
+  "pod_minutes": 4.4,
+  "price_per_hour": 0.24,
+  "estimated_cost": 0.0215,
+  "deleted": true,
+  "finished": "2026-12-08T23:49:52Z"
+}

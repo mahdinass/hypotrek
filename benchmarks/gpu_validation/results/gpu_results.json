@@ -1,0 +1,55 @@
+{
+  "hypotrek": "0.2.0.dev0",
+  "torch": "2.8.0+cu128",
+  "cuda_available": true,
+  "gpu": "NVIDIA RTX 2000 Ada Generation",
+  "python": "3.12.3",
+  "overview_compute": {
+    "cpu_threads": 48,
+    "torch": "2.8.0+cu128",
+    "cuda": true,
+    "gpus": [
+      {
+        "index": 0,
+        "name": "NVIDIA RTX 2000 Ada Generation",
+        "memory_gb": 16.7
+      }
+    ],
+    "mps": false,
+    "default_device": "cuda"
+  },
+  "tabular_cpu_vs_gpu": {
+    "cpu": {
+      "run_id": "run_b022d288",
+      "roc_auc": 0.993615,
+      "compute_seconds": 46.180599
+    },
+    "cuda": {
+      "run_id": "run_652fb76d",
+      "roc_auc": 0.993734,
+      "compute_seconds": 16.063978
+    },
+    "speedup": 2.874792221453491
+  },
+  "gpu_reproduce": {
+    "replicate_of": "run_652fb76d",
+    "max_fold_difference": 0.0,
+    "reproduced": true,
+    "note": "Exact reproduction"
+  },
+  "digits_cnn": {
+    "metric": "accuracy",
+    "linear": 0.967291,
+    "cnn": 0.989564,
+    "cnn_compute_seconds": 12.849054,
+    "verdict": "supported",
+    "p_value": 0.00475
+  },
+  "export_then_cpu_predict": {
+    "rows": 200,
+    "accuracy_on_rows": 1.0,
+    "max_abs_probability_difference_gpu_vs_cpu": 2.561137080192566e-09,
+    "same_predicted_class": true
+  },
+  "ledger_ok": true
+}
