@@ -141,15 +141,42 @@ uv run python examples/scripted_study.py
 
 - [Architecture](docs/architecture.md): components, data flow, and design decisions
 - [Scientific integrity](docs/scientific-integrity.md): the guarantees and their limits (threat model)
+- [Validation](docs/validation.md): what has been demonstrated with real agents, and what has not
 - [Tool reference](docs/tools.md): every MCP tool
 - [Extending HypoTrek](docs/extending.md): new data sources, models, and analyses
 - [Claude Code](docs/integrations/claude-code.md) and [Codex](docs/integrations/codex.md) integration
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
-## Status
+## Validation
 
-HypoTrek is alpha software (0.1). The tabular supervised-learning workflow is complete and tested; the
-data model is designed to grow to other modalities and workflows. Feedback and contributions are welcome.
+Before release, HypoTrek was tested with real agents on data whose ground truth they were not told
+([details](docs/validation.md)):
+
+- **Claude Code** worked out a hidden regression function from an anonymous CSV file in 12 runs. It found
+  the exact form of the generator, `sin(π·x0·x1)`, `(x2 − 0.5)²`, linear x3 and x4, and five noise
+  features, at CV RMSE 0.979 against a noise floor of 1.0. **Codex** then resumed that study with no
+  shared context and confirmed the model once on the sealed holdout (RMSE 1.019).
+- **Codex** investigated the churn benchmark, excluded the planted leak and the identifier, and found
+  contract type to be the dominant driver (CV ROC AUC 0.852). **Claude Code** resumed it and confirmed it
+  on the holdout (0.841), noting that the small gain over logistic regression did not hold up.
+- The scripted example, the test suite (Linux, macOS, Windows), and installation from a clean clone pass.
+
+## Status and limitations
+
+HypoTrek is alpha software (0.1). What works today is the tabular supervised-learning workflow:
+binary and multiclass classification and regression on data that fits in memory, run on CPU.
+Known limitations:
+
+- The sandbox is a separate process with a scrubbed environment, not a container: it keeps evaluation
+  labels and secrets away from experiment code but is not a security boundary against malicious code.
+  See the [threat model](docs/scientific-integrity.md#threat-model-and-limits).
+- Deep learning frameworks and GPUs are not yet tested or scheduled.
+- Fitted model internals (such as coefficients) are not reported; agents see predictions-based metrics
+  and diagnostics only.
+- A hypothesis whose experiment could not be launched stays open; there is no way to withdraw it yet.
+
+Planned work is listed in the [roadmap](docs/extending.md#roadmap-not-yet-implemented). Feedback and
+contributions are welcome.
 
 ## License
 
