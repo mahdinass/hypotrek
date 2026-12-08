@@ -87,6 +87,34 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_evidence_export(args: argparse.Namespace) -> int:
+    from hypotrek.evidence import export_bundle
+
+    out = export_bundle(_lab(args), args.study, args.output or f"{args.study}-evidence.zip")
+    print(json.dumps(out, indent=2))
+    return 0
+
+
+def cmd_evidence_verify(args: argparse.Namespace) -> int:
+    from hypotrek.evidence import verify_bundle
+
+    out = verify_bundle(args.bundle, args.key)
+    print(json.dumps(out, indent=2))
+    if not args.key:
+        print(
+            "note: no --key given, so this shows the bundle is intact and consistent, not who signed it.",
+            file=sys.stderr,
+        )
+    return 0 if out["ok"] else 1
+
+
+def cmd_evidence_key(args: argparse.Namespace) -> int:
+    from hypotrek.evidence import fingerprint
+
+    print(fingerprint(_lab(args).keys.public_key()))
+    return 0
+
+
 def _server_command(lab: str | None) -> list[str]:
     exe = shutil.which("hypotrek")
     cmd = [exe or "hypotrek", "serve"]
@@ -151,6 +179,20 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("verify", help="Verify ledger integrity").set_defaults(func=cmd_verify)
     sub.add_parser("doctor", help="Check the installation").set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("evidence", help="Export or verify signed evidence bundles")
+    ev = p.add_subparsers(dest="evidence_command", required=True)
+    e = ev.add_parser("export", help="Write a signed evidence bundle for a study")
+    e.add_argument("study")
+    e.add_argument("-o", "--output", help="Bundle path (default: <study>-evidence.zip)")
+    e.set_defaults(func=cmd_evidence_export)
+    e = ev.add_parser("verify", help="Check a bundle; needs no access to the lab")
+    e.add_argument("bundle")
+    e.add_argument("--key", help="Expected key fingerprint (from `hypotrek evidence key`)")
+    e.set_defaults(func=cmd_evidence_verify)
+    ev.add_parser("key", help="Print this lab's public key fingerprint").set_defaults(func=cmd_evidence_key)
+    for action in ev.choices.values():
+        action.add_argument("--lab", dest="lab", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
 
     p = sub.add_parser("setup", help="Print the commands that register HypoTrek with an agent")
     p.add_argument("client", choices=["claude", "codex"])

@@ -7,7 +7,9 @@ derived from it:
 * an HMAC key that signs every ledger event and every result record, so edits
   to the SQLite file made outside HypoTrek are detected by ``ledger_verify``;
 * a Fernet key that encrypts the sealed holdout split at rest, so the holdout
-  cannot be read by casually opening files in the lab directory.
+  cannot be read by casually opening files in the lab directory;
+* an Ed25519 key pair that signs exported evidence bundles, so anyone with the
+  public key can check a bundle without the lab's secret.
 
 This is tamper-evidence and accident-prevention, not a defense against a
 determined local adversary who can read your home directory. See
@@ -25,6 +27,8 @@ import sys
 from pathlib import Path
 
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from hypotrek.errors import HypoTrekError
 
@@ -43,6 +47,9 @@ class LabKeys:
         self._hmac_key = hashlib.sha256(b"hypotrek-hmac-v1" + secret).digest()
         fernet_key = hashlib.sha256(b"hypotrek-vault-v1" + secret).digest()
         self._fernet = Fernet(base64.urlsafe_b64encode(fernet_key))
+        self._signing = Ed25519PrivateKey.from_private_bytes(
+            hashlib.sha256(b"hypotrek-ed25519-v1" + secret).digest()
+        )
 
     @staticmethod
     def key_path(lab_id: str) -> Path:
@@ -75,6 +82,14 @@ class LabKeys:
 
     def verify(self, message: str, signature: str) -> bool:
         return hmac.compare_digest(self.sign(message), signature or "")
+
+    def public_key(self) -> bytes:
+        """The lab's Ed25519 public key (32 raw bytes)."""
+        return self._signing.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+    def sign_public(self, data: bytes) -> bytes:
+        """Ed25519 signature that anyone with :meth:`public_key` can verify."""
+        return self._signing.sign(data)
 
     def encrypt(self, data: bytes) -> bytes:
         return self._fernet.encrypt(data)
