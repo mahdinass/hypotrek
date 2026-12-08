@@ -782,6 +782,14 @@ class Lab:
                     for f in findings
                 ],
                 "recent_notes": [{"kind": n["kind"], "text": n["text"], "actor": n["actor"]} for n in notes],
+                # Every todo, however old: what a previous session (or another agent) left to do.
+                "todos": [
+                    {"text": n["text"], "actor": n["actor"], "created": n["created"]}
+                    for n in self.ledger.query(
+                        "SELECT * FROM notes WHERE study_id = ? AND kind = 'todo' ORDER BY created",
+                        (study_id,),
+                    )
+                ],
                 "holdout_evaluations": [
                     {
                         "id": h["id"],

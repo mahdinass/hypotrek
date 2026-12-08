@@ -173,3 +173,86 @@ async def test_stdio_entry_point(tmp_path: Path) -> None:
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+async def _finish(client: Client, run_id: str) -> dict:
+    out = await call(client, "run_status", {"run_id": run_id, "wait_seconds": 50})
+    while out["status"] in ("queued", "running"):
+        out = await call(client, "run_status", {"run_id": run_id, "wait_seconds": 50})
+    assert out["status"] == "succeeded", out.get("error")
+    return out
+
+
+@pytest.mark.anyio
+@pytest.mark.slow
+async def test_handoff_between_agents(tmp_path: Path) -> None:
+    """One client starts a study and stops mid-way; a second client picks it up from the lab alone."""
+    lab = str(tmp_path / "lab")
+    async with Client(build_server(lab, actor="first-agent")) as a:
+        await call(
+            a, "dataset_register", {"name": "bc", "source": "sklearn:breast_cancer", "folds": 3, "repeats": 1}
+        )
+        sid = (
+            await call(a, "study_create", {"title": "BC", "objective": "Classify tumours", "dataset": "bc"})
+        )["study_id"]
+        base = await call(
+            a, "experiment_run", {"study_id": sid, "name": "dummy", "model": "dummy", "role": "baseline"}
+        )
+        hyp = await call(
+            a,
+            "hypothesis_propose",
+            {
+                "study_id": sid,
+                "statement": "Logistic regression beats the prior-only baseline on ROC AUC",
+                "rationale": "Several features separate the classes in dataset_profile",
+                "min_effect": 0.05,
+            },
+        )
+        cand = await call(
+            a,
+            "experiment_run",
+            {"study_id": sid, "name": "linear", "model": "linear", "hypothesis_id": hyp["hypothesis_id"]},
+        )
+        await call(
+            a,
+            "note_add",
+            {
+                "study_id": sid,
+                "kind": "todo",
+                "text": f"Conclude {hyp['hypothesis_id']} once {cand['run_id']} finishes.",
+            },
+        )
+
+    async with Client(build_server(lab, actor="second-agent")) as b:
+        overview = await call(b, "lab_overview")
+        assert [s["study_id"] for s in overview["studies"]] == [sid]
+        status = await call(b, "study_status", {"study_id": sid})
+        assert any(h["hypothesis_id"] == hyp["hypothesis_id"] for h in status["hypotheses"])
+        assert any(cand["run_id"] in n["text"] for n in status["todos"])
+        await _finish(b, base["run_id"])
+        await _finish(b, cand["run_id"])
+        verdict = await call(
+            b,
+            "hypothesis_conclude",
+            {
+                "hypothesis_id": hyp["hypothesis_id"],
+                "candidate_run": cand["run_id"],
+                "reference_run": base["run_id"],
+                "reasoning": "Picked up from the first agent's todo note",
+            },
+        )
+        assert verdict["statistical_verdict"] == "supported"
+        hold = await call(
+            b,
+            "holdout_evaluate",
+            {
+                "run_id": cand["run_id"],
+                "justification": "Supported over the baseline; confirm the chosen model once",
+            },
+        )
+        while hold["status"] in ("queued", "running"):
+            hold = await call(b, "run_status", {"run_id": hold["holdout_eval_id"], "wait_seconds": 50})
+        assert hold["holdout_metrics"]["roc_auc"] > 0.9
+        assert (await call(b, "ledger_verify"))["ok"]
+        report = (await call(b, "study_report", {"study_id": sid}))["markdown"]
+        assert "first-agent" in report and "second-agent" in report
