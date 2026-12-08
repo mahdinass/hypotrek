@@ -62,6 +62,18 @@ def test_string_labels_multiclass_and_pickle() -> None:
     assert np.array_equal(restored.predict_proba(X), m.predict_proba(X))
 
 
+def test_model_fitted_on_a_missing_device_still_predicts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Found on a real GPU: a model fitted with device="cuda" failed to predict where no GPU was
+    visible. Simulated here by pretending the saved device was CUDA on a machine without it."""
+    X, y = two_moons(300)
+    m = TorchMLPClassifier(max_epochs=5, device="cpu", random_state=0).fit(X, y)
+    m.device, m.device_ = "cuda", "cuda"
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    restored = pickle.loads(pickle.dumps(m))
+    assert restored.device_ == "cpu"
+    assert restored.predict_proba(X).shape == (300, 2)
+
+
 def test_regressor_and_input_checks() -> None:
     rng = np.random.default_rng(1)
     X = rng.uniform(-2, 2, size=(500, 2))

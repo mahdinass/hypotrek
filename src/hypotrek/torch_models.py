@@ -46,6 +46,17 @@ def resolve_device(device: str = "auto") -> str:
     return "cpu"
 
 
+def device_available(device: str) -> bool:
+    torch = _torch()
+    kind = device.split(":")[0]
+    if kind == "cuda":
+        return torch.cuda.is_available()
+    if kind == "mps":
+        mps = getattr(torch.backends, "mps", None)
+        return mps is not None and mps.is_available()
+    return True
+
+
 @functools.lru_cache(maxsize=1)
 def device_report() -> dict[str, Any]:
     """What compute PyTorch can see; ``{"torch": None}`` if PyTorch is not installed."""
@@ -186,10 +197,12 @@ class _TorchBase(BaseEstimator):
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         self.__dict__.update(state)
-        # A model fitted on a GPU must still load on a machine without one.
-        if "device_" in state and state.get("device") == "auto":
+        # A model fitted on a GPU must still load and predict on a machine without one, even if
+        # the GPU was asked for by name: use the best device here when the saved one is missing.
+        if "device_" in state:
             try:
-                self.device_ = resolve_device("auto")
+                if state.get("device") == "auto" or not device_available(str(state["device_"])):
+                    self.device_ = resolve_device("auto")
             except ImportError:
                 self.device_ = "cpu"
 

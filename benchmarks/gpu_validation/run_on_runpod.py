@@ -112,7 +112,10 @@ def sh(pod: str, command: str, timeout: int = 25) -> dict:
 
 def background(pod: str, command: str, log: str, limit_s: float) -> dict:
     """Start a long command, then poll until its exit-code file appears."""
-    sh(pod, f"nohup sh -c {shlex.quote(f'( {command} ) > {log} 2>&1; echo $? > {log}.exit')} >/dev/null 2>&1 &")
+    sh(
+        pod,
+        f"nohup sh -c {shlex.quote(f'( {command} ) > {log} 2>&1; echo $? > {log}.exit')} >/dev/null 2>&1 &",
+    )
     t0 = time.time()
     while time.time() - t0 < limit_s:
         time.sleep(20)
@@ -134,7 +137,8 @@ def main() -> None:
     ap.add_argument("--expected-minutes", type=float, default=30.0, help="for the cost estimate")
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # pod logs are UTF-8; Windows consoles may not be
+    # Pod logs are UTF-8; a Windows console may not be.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if "RUNPOD_API_KEY" not in os.environ:
         raise SystemExit("set RUNPOD_API_KEY")
 
@@ -200,11 +204,11 @@ def main() -> None:
         print(sh(pod, "nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv")["stdout"])
         setup = (
             # A tarball through Python, so the image needs neither git nor curl.
-            "command -v python >/dev/null || ln -s \"$(command -v python3)\" /usr/local/bin/python; "
+            'command -v python >/dev/null || ln -s "$(command -v python3)" /usr/local/bin/python; '
             # A venv that still sees the image's torch, so pip never touches Debian's packages.
             "(python -m venv --system-site-packages /root/venv || (apt-get update -qq && "
             "apt-get install -y -qq python3-venv && python -m venv --system-site-packages /root/venv)) && PY=/root/venv/bin/python && $PY --version && "
-            "cd /root && python -c \"import urllib.request as u; "
+            'cd /root && python -c "import urllib.request as u; '
             f"u.urlretrieve('{REPO.replace('github.com', 'codeload.github.com')}/tar.gz/{args.commit}', 'src.tgz')\" && "
             "mkdir hypotrek && tar xzf src.tgz -C hypotrek --strip-components 1 && cd hypotrek && "
             "$PY -m pip install -q . pytest pytest-timeout && $PY -c 'import hypotrek,torch;print(hypotrek.__version__, torch.__version__)'"
@@ -224,7 +228,7 @@ def main() -> None:
         print("tests exit", tests["exit"], tests["log"][-400:])
         val = background(
             pod,
-            "cd /root/hypotrek && /root/venv/bin/python benchmarks/gpu_validation/validate_gpu.py --out /root/gpu_results.json",
+            "cd /root/hypotrek && /root/venv/bin/python -u benchmarks/gpu_validation/validate_gpu.py --out /root/gpu_results.json",
             "/root/validate.log",
             limit_s - (time.time() - started),
         )
