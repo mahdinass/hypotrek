@@ -202,7 +202,8 @@ def main() -> None:
             # A tarball through Python, so the image needs neither git nor curl.
             "command -v python >/dev/null || ln -s \"$(command -v python3)\" /usr/local/bin/python; "
             # A venv that still sees the image's torch, so pip never touches Debian's packages.
-            "python -m venv --system-site-packages /root/venv && PY=/root/venv/bin/python && $PY --version && "
+            "(python -m venv --system-site-packages /root/venv || (apt-get update -qq && "
+            "apt-get install -y -qq python3-venv && python -m venv --system-site-packages /root/venv)) && PY=/root/venv/bin/python && $PY --version && "
             "cd /root && python -c \"import urllib.request as u; "
             f"u.urlretrieve('{REPO.replace('github.com', 'codeload.github.com')}/tar.gz/{args.commit}', 'src.tgz')\" && "
             "mkdir hypotrek && tar xzf src.tgz -C hypotrek --strip-components 1 && cd hypotrek && "
