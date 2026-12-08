@@ -1,0 +1,297 @@
+# Tool reference
+
+Generated from the server's MCP tool definitions by `scripts/generate_tool_docs.py`.
+Every tool returns JSON. Errors an agent can fix are returned as tool errors with a message that
+says what to do next.
+
+## Orientation
+
+### `lab_overview`
+
+Start here. Lists datasets, studies (with best run and budget use), and active runs.
+
+Call this at the start of every session to resume previous work: everything a past session
+(or another agent) did is in the lab.
+
+### `models_catalog`
+
+List built-in model families, their key parameters, and preprocessing options.
+
+For anything not in the catalog (custom architectures, feature pipelines, PyTorch via a
+scikit-learn wrapper), use code mode in experiment_run.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `task` | `binary` \| `multiclass` \| `regression` |  | Filter by task |
+
+## Data
+
+### `dataset_register`
+
+Register a dataset: seal a holdout split, freeze CV folds, and scan for leakage.
+
+The holdout is encrypted and only usable through holdout_evaluate. Every experiment on this
+dataset is scored on the same frozen folds, which makes run comparisons paired and fair.
+Datasets are immutable; register a new name for a different split or cleaning.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `name` | string | yes | Unique short name, e.g. 'churn' |
+| `source` | string | yes | Absolute path to .csv/.tsv/.parquet, or 'sklearn:<name>' (breast_cancer, iris, wine, diabetes, digits, california_housing), 'openml:<id>', or 'synthetic:<churn\|friedman>' |
+| `target` | string |  | Target column (required for files) |
+| `task` | `binary` \| `multiclass` \| `regression` |  | Inferred if omitted |
+| `holdout_fraction` | number |  | Fraction sealed as confirmatory holdout (default `0.2`) |
+| `folds` | int |  | CV folds on the development split (default `5`) |
+| `repeats` | int |  | CV repeats (ignored for group/time splits) (default `2`) |
+| `group_column` | string |  | Keep rows of one entity together in splits |
+| `time_column` | string |  | Split by time: hold out the latest rows |
+| `id_columns` | list[string] |  | Identifier columns to exclude |
+| `drop_columns` | list[string] |  | Columns to remove entirely |
+| `seed` | int |  | (default `42`) |
+| `description` | string |  |  |
+
+### `dataset_list`
+
+List registered datasets with task, size, CV protocol, and warning count.
+
+### `dataset_profile`
+
+Profile the development split: column types, missingness, target balance, per-feature
+univariate signal, leakage warnings. Pass columns=[...] to see how the target varies across
+a column's values, which is how you find non-linear effects and interactions worth testing.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `dataset` | string | yes | Dataset id or name |
+| `columns` | list[string] |  | Up to 10 columns for a detailed target breakdown (binned rates or means) |
+
+## Studies
+
+### `study_create`
+
+Open a study: a research question on one dataset with a pre-declared primary metric and a
+compute budget (defaults: 200 runs, 7200 s compute, 900 s per run, 2 holdout evaluations).
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `title` | string | yes |  |
+| `objective` | string | yes | The research question in plain language |
+| `dataset` | string | yes | Dataset id or name |
+| `metric` | string |  | Primary metric, fixed for the study. Default: roc_auc (binary), log_loss (multiclass), rmse (regression). Others: accuracy, balanced_accuracy, f1_macro, brier, mae, r2 |
+| `max_runs` | int |  |  |
+| `max_compute_seconds` | int |  |  |
+| `run_timeout_seconds` | int |  |  |
+| `max_holdout_evaluations` | int |  |  |
+
+### `study_status`
+
+Full state of a study: budget, leaderboard, hypotheses and verdicts, findings, recent notes,
+holdout use, and hints about what is missing (e.g. no baseline yet).
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+
+## Hypotheses
+
+### `hypothesis_propose`
+
+Pre-register a hypothesis BEFORE running the experiments that test it. The prediction is
+stored with a timestamp; conclusions drawn from runs launched earlier are flagged as post-hoc.
+Warns about similar hypotheses tested before, including refuted ones.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+| `statement` | string | yes | Specific, falsifiable claim, e.g. 'Adding an interaction between contract type and support calls improves ROC AUC' |
+| `rationale` | string | yes | Evidence or reasoning that motivates it |
+| `expect` | `improvement` \| `degradation` \| `no_improvement` |  | Predicted direction of the candidate vs its reference run (default `improvement`) |
+| `min_effect` | number |  | Smallest effect that matters, in metric units (default `0.0`) |
+| `metric` | string |  | Defaults to the study's primary metric |
+| `parent_id` | string |  | Hypothesis this one refines |
+
+### `hypothesis_list`
+
+List a study's hypotheses with predictions, linked runs, and verdicts.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+| `status` | `proposed` \| `testing` \| `supported` \| `refuted` \| `inconclusive` |  |  |
+
+### `hypothesis_conclude`
+
+Conclude a hypothesis from evidence. HypoTrek runs a corrected paired t-test over the
+identical CV folds of both runs and derives the verdict from the confidence interval versus
+the pre-registered min_effect. A concluded hypothesis is final; refine it with a new one.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `hypothesis_id` | string | yes |  |
+| `candidate_run` | string | yes | Run that embodies the hypothesis |
+| `reference_run` | string | yes | Run it is compared against (e.g. best baseline) |
+| `reasoning` | string | yes | Your interpretation of the evidence |
+| `verdict` | `supported` \| `refuted` \| `inconclusive` |  | Omit to accept the statistical verdict |
+| `override_reason` | string |  | Required if verdict differs from statistics |
+
+## Experiments
+
+### `experiment_run`
+
+Launch an experiment asynchronously and return its run_id immediately.
+
+The model is fitted on every frozen training fold inside an isolated subprocess that never
+sees validation labels; HypoTrek computes all metrics itself. Identical specs are detected
+and the existing run is returned instead of spending budget. Poll with run_status.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+| `name` | string | yes | Short descriptive name |
+| `model` | string |  | Catalog model name (see models_catalog) |
+| `params` | object |  | Estimator parameters |
+| `preprocessing` | object |  | Catalog models only: numeric_impute, scale, categorical, missing_indicators, polynomial_degree, min_category_frequency |
+| `code` | string |  | Code mode: Python source defining build_model(params, schema) -> estimator |
+| `code_path` | string |  | Code mode: absolute path to such a file |
+| `include_features` | list[string] |  | Use only these columns |
+| `exclude_features` | list[string] |  | Drop these columns |
+| `derived_features` | object |  | New numeric columns from row-wise expressions over numeric columns, e.g. {'charge_per_month': 'total_charges / (tenure_months + 1)'}. Functions: log, log1p, exp, sqrt, abs |
+| `hypothesis_id` | string |  | Hypothesis this run tests |
+| `role` | `baseline` \| `candidate` \| `ablation` \| `exploration` |  | (default `exploration`) |
+| `seed` | int |  | (default `0`) |
+| `compute_importance` | bool |  | Permutation importance on split 0 (default `True`) |
+| `allow_duplicate` | bool |  | (default `False`) |
+| `timeout_seconds` | int |  | Per-run timeout (capped by budget) |
+
+### `run_status`
+
+Status, metrics (mean ± std over folds), per-fold scores, permutation importance, and errors
+for a run. Use wait_seconds to wait for completion instead of polling rapidly.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `run_id` | string | yes | A run id (run_...) or holdout evaluation id (he_...) |
+| `wait_seconds` | number |  | Block up to this long (max 55) for completion (default `0`) |
+
+### `run_list`
+
+List runs of a study, newest first, with their primary metric.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+| `status` | `queued` \| `running` \| `succeeded` \| `failed` \| `timeout` \| `cancelled` |  |  |
+| `hypothesis_id` | string |  |  |
+| `limit` | int |  | (default `50`) |
+
+### `run_cancel`
+
+Stop a queued or running experiment.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `run_id` | string | yes |  |
+
+### `run_reproduce`
+
+Re-execute a run with the identical spec and seed. run_status on the replica reports
+whether the fold scores were reproduced exactly.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `run_id` | string | yes |  |
+
+## Analysis
+
+### `runs_compare`
+
+Paired comparison of two runs over identical folds (Nadeau-Bengio corrected t-test):
+mean improvement, 95% CI, p-value, folds won. Use this rather than eyeballing means.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `candidate_run` | string | yes |  |
+| `reference_run` | string | yes |  |
+| `metric` | string |  | Defaults to the study's primary metric |
+
+### `run_diagnose`
+
+Investigate where and why a model fails, using its out-of-fold predictions on the
+development split. Use the results to form the next hypothesis.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `run_id` | string | yes |  |
+| `analysis` | `errors` \| `slices` \| `calibration` \| `importance` \| `uncertainty` \| `folds` |  | errors: confusion/largest errors; slices: metric by feature bins; calibration: reliability and ECE; importance: permutation importance; uncertainty: confidence vs accuracy and instability across CV repeats; folds: per-fold variance (default `errors`) |
+| `columns` | list[string] |  | Columns for slice analysis |
+
+## Confirmation
+
+### `holdout_evaluate`
+
+Confirmatory evaluation on the sealed holdout. Refits the run's exact spec on the whole
+development split and scores it on the holdout. Strictly budgeted (default 2 per study):
+use it once at the end, not to choose between models.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `run_id` | string | yes |  |
+| `justification` | string | yes | Why this run is the final candidate (pre-registers the choice) |
+
+## Memory
+
+### `finding_record`
+
+Record a finding backed by evidence (succeeded runs and/or concluded hypotheses). Findings
+persist across sessions and agents and are searchable with knowledge_search.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+| `statement` | string | yes | A conclusion worth remembering in future sessions |
+| `evidence_runs` | list[string] |  |  |
+| `evidence_hypotheses` | list[string] |  |  |
+| `confidence` | `low` \| `medium` \| `high` |  | (default `medium`) |
+| `tags` | list[string] |  |  |
+
+### `note_add`
+
+Add to the study's research journal: observations, ideas to try, open questions,
+decisions and their reasons. Leave todos so the next session can pick up where you stopped.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+| `text` | string | yes |  |
+| `kind` | `observation` \| `idea` \| `question` \| `decision` \| `todo` |  | (default `observation`) |
+
+### `knowledge_search`
+
+Search everything the lab has learned: hypotheses (with verdicts), findings, notes, and runs
+(including failed approaches) across all studies. Check before proposing something new.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `query` | string | yes |  |
+| `study_id` | string |  | Limit to one study; default searches all |
+| `limit` | int |  | (default `10`) |
+
+## Reporting and integrity
+
+### `study_report`
+
+Generate a Markdown report from the ledger (every number comes from signed records) and
+save it in the lab's reports folder.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+
+### `ledger_verify`
+
+Verify the signed, hash-chained ledger, all result signatures, and dataset/split hashes.
+
+## Prompt and resource
+
+- Prompt `research_session(objective, data)`: the full research protocol with your objective.
+- Resource `hypotrek://protocol`: the research protocol as Markdown.

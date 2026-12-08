@@ -1,1 +1,154 @@
 ﻿# HypoTrek
+
+**An MCP research lab that turns Claude Code, Codex, and other MCP agents into careful machine learning researchers.**
+
+HypoTrek is not another AI agent. It is the *laboratory* an agent works in: a local MCP server that
+registers datasets, runs experiments in isolated processes, scores them itself, and keeps a signed,
+persistent record of every hypothesis, experiment, piece of evidence, and finding. The agent does the
+thinking. HypoTrek makes sure the thinking is tested against real, executed results, that comparisons
+are fair, and that nothing learned is forgotten between sessions or between agents.
+
+It runs on your own hardware, needs no API keys or paid services of its own, and works with any agent
+that speaks the [Model Context Protocol](https://modelcontextprotocol.io).
+
+```
+                 ┌──────────────── your agent (Claude Code, Codex, ...) ────────────────┐
+                 │ reads data profiles · proposes hypotheses · designs experiments ·    │
+                 │ interprets evidence · decides what to try next                       │
+                 └──────────────────────────────┬────────────────────────────────────────┘
+                                                │ MCP (23 tools)
+┌───────────────────────────────────────────────▼───────────────────────────────────────────────┐
+│ HypoTrek lab                                                                                  │
+│  data guard ─ sealed, encrypted holdout · frozen CV folds · leakage scan                      │
+│  runner     ─ async jobs · budgets · timeouts · sandboxed code that never sees eval labels    │
+│  evidence   ─ metrics computed by HypoTrek · paired corrected t-tests · pre-registered verdicts│
+│  memory     ─ hypotheses, runs, findings, notes in a signed, hash-chained SQLite ledger       │
+└───────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+## Why HypoTrek
+
+Letting an LLM agent loose on `train.py` produces fast results and quiet mistakes: tuning on the test
+set, leaky features, cherry-picked seeds, claims nobody can trace back to a run, and the same failed
+idea tried again next week. HypoTrek moves the scientific guardrails out of the prompt and into the
+infrastructure:
+
+| Risk | What HypoTrek does |
+|---|---|
+| **Test-set overfitting** | The holdout is split off at registration, encrypted at rest, and reachable only through `holdout_evaluate`, which is budgeted (2 per study by default) and logged with a justification. |
+| **Data leakage** | Preprocessing is fitted inside each training fold. Registration flags identifier columns, single features with suspiciously high predictive power, and rows duplicated across the split. Runs that use flagged columns are marked everywhere. |
+| **Fabricated or misreported results** | Experiment code runs in a sandbox subprocess that receives evaluation rows *without labels* and returns predictions. HypoTrek computes every metric, signs it, and reports it. The agent cannot write a number into the ledger. |
+| **Unfair comparisons** | Every run on a dataset uses the same frozen folds. `runs_compare` and `hypothesis_conclude` use a paired, Nadeau-Bengio corrected t-test, and the report applies a Holm correction across all hypothesis tests. |
+| **HARKing and p-hacking** | Hypotheses are registered with a direction and minimum effect *before* the runs that test them. The verdict comes from the confidence interval; overriding it needs a written reason, and post-hoc conclusions are flagged. The primary metric is fixed when the study is created. |
+| **Redundant experiments** | Experiment specs are fingerprinted; an identical run returns the existing result instead of spending compute. `knowledge_search` surfaces similar and refuted hypotheses before new ones are proposed. |
+| **Runaway compute** | Per-study budgets for runs, compute seconds, and holdout evaluations; per-run timeouts; a concurrency limit; cancellation. |
+| **Irreproducibility** | Each result records data, split, and code hashes, the seed, and package versions. `run_reproduce` re-executes a run and checks the fold scores match exactly. `ledger_verify` detects edits to the history. |
+
+## Install
+
+HypoTrek needs Python 3.10+ and works on Linux, macOS, and Windows. With [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv tool install git+https://github.com/mahdinass/hypotrek
+hypotrek doctor
+```
+
+or with pip in a virtual environment: `pip install git+https://github.com/mahdinass/hypotrek`.
+Add `[boosting]` for XGBoost and LightGBM: `uv tool install "hypotrek[boosting] @ git+https://github.com/mahdinass/hypotrek"`.
+
+## Connect your agent
+
+HypoTrek is a stdio MCP server. Each project keeps its lab in `./.hypotrek` by default (override with
+`--lab` or `HYPOTREK_LAB`).
+
+**Claude Code**
+
+```bash
+claude mcp add hypotrek -- hypotrek serve
+```
+
+**OpenAI Codex**
+
+```bash
+codex mcp add hypotrek -- hypotrek serve
+```
+
+or in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.hypotrek]
+command = "hypotrek"
+args = ["serve"]
+tool_timeout_sec = 120
+```
+
+`hypotrek setup claude` and `hypotrek setup codex` print the exact commands for your machine. Details,
+project-scoped configs, and troubleshooting: [Claude Code guide](docs/integrations/claude-code.md),
+[Codex guide](docs/integrations/codex.md).
+
+## Run a study
+
+Open your agent in a project folder and give it an objective, for example:
+
+> Using the HypoTrek tools, find out what drives churn in `synthetic:churn` and build the best
+> leakage-free model by ROC AUC. Follow the HypoTrek research protocol and finish with a study report.
+
+Claude Code can also load the built-in prompt: `/mcp__hypotrek__research_session`.
+
+A typical session looks like this:
+
+1. `lab_overview` resumes any earlier work in the lab.
+2. `dataset_register` seals a holdout and freezes folds; `dataset_profile` shows leakage warnings and
+   how the target varies across features.
+3. `study_create` fixes the objective, primary metric, and budget.
+4. Baselines, then a loop of `hypothesis_propose` → `experiment_run` → `run_status` →
+   `hypothesis_conclude` → `run_diagnose`, with `note_add` and `finding_record` along the way.
+5. `holdout_evaluate` once on the final candidate, then `study_report`.
+
+Because the ledger is shared, a study started in Claude Code can be continued in Codex (and the other
+way round). Every action is attributed to the agent that took it.
+
+### Try it without an agent
+
+[`examples/scripted_study.py`](examples/scripted_study.py) drives the full protocol through MCP with no
+LLM involved, on a synthetic dataset whose ground truth is known (a planted leak, an interaction, and a
+non-linear effect):
+
+```bash
+git clone https://github.com/mahdinass/hypotrek && cd hypotrek
+uv sync
+uv run python examples/scripted_study.py
+```
+
+## Data sources and models
+
+- **Data:** CSV, TSV, or Parquet files; scikit-learn bundled datasets (`sklearn:breast_cancer`,
+  `sklearn:wine`, ...); OpenML (`openml:<id>`, downloads); built-in synthetic benchmarks with known
+  mechanisms (`synthetic:churn`, `synthetic:friedman`). Stratified, grouped, and time-ordered splits.
+- **Tasks:** binary and multiclass classification, regression.
+- **Declarative models:** dummy, linear/logistic, k-NN, SVM, decision tree, random forest, extra trees,
+  histogram gradient boosting, gradient boosting, MLP, naive Bayes, and optionally XGBoost and LightGBM,
+  with configurable preprocessing and row-wise derived features.
+- **Code mode:** any Python that defines `build_model(params, schema)` and returns a scikit-learn
+  compatible estimator, including PyTorch models behind a scikit-learn wrapper. See
+  [`examples/custom_model.py`](examples/custom_model.py).
+- **Diagnostics:** confusion and largest errors, performance by feature slice, calibration (ECE),
+  permutation importance, prediction instability across CV repeats, fold variance.
+
+## Documentation
+
+- [Architecture](docs/architecture.md): components, data flow, and design decisions
+- [Scientific integrity](docs/scientific-integrity.md): the guarantees and their limits (threat model)
+- [Tool reference](docs/tools.md): every MCP tool
+- [Extending HypoTrek](docs/extending.md): new data sources, models, and analyses
+- [Claude Code](docs/integrations/claude-code.md) and [Codex](docs/integrations/codex.md) integration
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
+
+## Status
+
+HypoTrek is alpha software (0.1). The tabular supervised-learning workflow is complete and tested; the
+data model is designed to grow to other modalities and workflows. Feedback and contributions are welcome.
+
+## License
+
+[Apache License 2.0](LICENSE)
