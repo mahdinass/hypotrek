@@ -92,8 +92,11 @@ def cmd_setup(args: argparse.Namespace) -> int:
         line = ["claude", "mcp", "add", "--scope", args.scope, "hypotrek", "--", *cmd]
         print("Register HypoTrek with Claude Code by running:\n")
         print("  " + " ".join(_quote(x) for x in line))
-        print("\nOr commit this to .mcp.json in your project for a shared, project-scoped setup:\n")
-        print(json.dumps({"mcpServers": {"hypotrek": {"command": cmd[0], "args": cmd[1:]}}}, indent=2))
+        # A shared .mcp.json must not contain this machine's paths, so it uses the bare command.
+        print("\nOr, to share the setup with your team, commit this .mcp.json to your project")
+        print("(each teammate needs `hypotrek` on their PATH, for example via `uv tool install`):\n")
+        shared = {"mcpServers": {"hypotrek": {"command": "hypotrek", "args": ["serve"]}}}
+        print(json.dumps(shared, indent=2))
     else:
         print("Register HypoTrek with Codex by running:\n")
         print("  " + " ".join(_quote(x) for x in ["codex", "mcp", "add", "hypotrek", "--", *cmd]))
