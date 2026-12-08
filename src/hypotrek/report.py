@@ -95,7 +95,7 @@ def render(lab: Any, study_id: str) -> str:
                     label,
                     f"{mm['mean']:.4f} ± {mm['std']:.4f}",
                     r["hypothesis_id"] or "",
-                    round(r["compute_seconds"] or 0, 1),
+                    f"{r['compute_seconds'] or 0:.1f}",
                 ]
             )
         L.append(_table(["run", "name", "role", "model", metric, "hypothesis", "seconds"], rows))

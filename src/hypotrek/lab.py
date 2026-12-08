@@ -112,13 +112,14 @@ class Lab:
         elif create:
             paths.ensure()
             cpu = os.cpu_count() or 2
+            concurrent = max(1, min(4, cpu // 4))  # leave headroom for the agent and the OS
             config = {
                 "lab_id": sha256_text(f"{root_path}:{time.time_ns()}:{os.getpid()}")[:16],
                 "created": now_iso(),
                 "created_with": __version__,
                 "settings": {
-                    "max_concurrent_runs": max(1, min(4, cpu // 4)),
-                    "threads_per_run": max(1, cpu // max(1, min(4, cpu // 4)) // 1),
+                    "max_concurrent_runs": concurrent,
+                    "threads_per_run": max(1, cpu // concurrent),
                 },
             }
             keys = LabKeys.create(config["lab_id"])
