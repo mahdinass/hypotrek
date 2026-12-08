@@ -105,6 +105,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print(f"command = {json.dumps(cmd[0])}")
         print(f"args = {json.dumps(cmd[1:])}")
         print("tool_timeout_sec = 120")
+        print("startup_timeout_sec = 60")
+        print("required = true")
     return 0
 
 

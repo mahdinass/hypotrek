@@ -25,6 +25,9 @@ args = ["serve"]
 # HypoTrek tools wait up to 55 s for results; give them headroom.
 tool_timeout_sec = 120
 startup_timeout_sec = 60
+# Wait for the server before the first turn; otherwise `codex exec` can start working
+# before HypoTrek's tools are available and never see them.
+required = true
 ```
 
 To use a fixed lab location, add it to `args`: `args = ["serve", "--lab", "/absolute/path/to/lab"]`.
@@ -49,6 +52,10 @@ human, for example `-c approval_policy="never"`. Codex's shell sandbox (`-s read
 HypoTrek: experiments run in HypoTrek's own processes, launched by the MCP server.
 
 If your Codex configuration selects a model your account cannot use, pass one explicitly with `-m`.
+
+On Windows, if `codex exec` reports every shell command as "blocked by policy", enable the elevated
+Windows sandbox with `-c windows.sandbox="elevated"` (or `[windows] sandbox = "elevated"` in
+`config.toml`). This affects only Codex's own shell commands; HypoTrek's tools do not need it.
 
 ## Working alongside Claude Code
 

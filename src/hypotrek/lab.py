@@ -1549,13 +1549,15 @@ class Lab:
     # Final models: export and prediction
     # ------------------------------------------------------------------
     def export_model(
-        self, run_id: str, include_holdout: bool = True, wait_seconds: float = 50
+        self, run_id: str, include_holdout: bool = True, wait_seconds: float = 50, force: bool = False
     ) -> dict[str, Any]:
         """Fit a run's exact spec once on all registered rows and save the fitted model.
 
         By default the holdout rows are included, as is usual once the holdout has served its
         confirmatory purpose. The fit runs in the sandbox like any experiment; the saved artifact is
-        only ever loaded by the sandbox again (for prediction), never by trusted code.
+        only ever loaded by the sandbox again (for prediction), never by trusted code. An existing
+        export of the same run is returned instead of fitting again, unless ``force`` is set (used
+        to check that refitting reproduces the model).
         """
         r = self._run(run_id)
         s = self._study(r["study_id"])
@@ -1565,7 +1567,7 @@ class Lab:
             "SELECT * FROM models WHERE run_id = ? AND include_holdout = ? AND status != 'failed'",
             (run_id, int(include_holdout)),
         )
-        if existing:
+        if existing and not force:
             return {"message": "This run was already exported.", **self.model_status(existing[0]["id"], 0)}
         model_id = new_id("model")
         row = {
