@@ -49,7 +49,7 @@ def record(entry: dict) -> None:
 
 def balance() -> float | None:
     b = call("GET", "/billing/balance")
-    for k in ("balance", "clientBalance", "amount"):
+    for k in ("balanceAmount", "balance", "clientBalance"):
         if isinstance(b, dict) and isinstance(b.get(k), (int, float)):
             return float(b[k])
     return None
@@ -57,12 +57,16 @@ def balance() -> float | None:
 
 def gpu_candidates() -> list[dict]:
     gpus = call("GET", "/catalog/gpus")
-    gpus = gpus.get("data", gpus) if isinstance(gpus, dict) else gpus
+    if isinstance(gpus, dict):
+        gpus = gpus.get("gpus", gpus.get("data", []))
     return sorted(
         (
             g
             for g in gpus
-            if g.get("memory", 0) >= MIN_GPU_GB and (g.get("price") or {}).get("community")
+            if g.get("community")
+            and g.get("manufacturer") == "NVIDIA"  # the image is CUDA
+            and g.get("memory", 0) >= MIN_GPU_GB
+            and (g.get("price") or {}).get("community")
         ),
         key=lambda g: g["price"]["community"],
     )
@@ -117,6 +121,7 @@ def main() -> None:
     ap.add_argument("--commit", help="HypoTrek commit to test")
     ap.add_argument("--inspect", action="store_true", help="show prices, balance and estimate, rent nothing")
     ap.add_argument("--max-dollars", type=float, default=3.0, help="hard cap for this run")
+    ap.add_argument("--max-minutes", type=float, default=60.0, help="hard time cap for this run")
     ap.add_argument("--budget", type=float, default=5.0, help="total cap across runs (local ledger)")
     ap.add_argument("--expected-minutes", type=float, default=30.0, help="for the cost estimate")
     ap.add_argument("--out", default="results")
@@ -169,7 +174,7 @@ def main() -> None:
             break
         if pod is None:
             raise SystemExit("no GPU available")
-        limit_s = args.max_dollars / price * 3600
+        limit_s = min(args.max_dollars / price * 3600, args.max_minutes * 60)
         while True:
             p = call("GET", f"/pods/{pod}")
             if str(p.get("desiredStatus", p.get("status", ""))).upper() == "RUNNING":
