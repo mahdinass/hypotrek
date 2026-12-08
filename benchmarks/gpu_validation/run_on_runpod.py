@@ -134,6 +134,7 @@ def main() -> None:
     ap.add_argument("--expected-minutes", type=float, default=30.0, help="for the cost estimate")
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # pod logs are UTF-8; Windows consoles may not be
     if "RUNPOD_API_KEY" not in os.environ:
         raise SystemExit("set RUNPOD_API_KEY")
 
@@ -207,7 +208,8 @@ def main() -> None:
             "python -m pip install -q . pytest pytest-timeout && python -c 'import hypotrek,torch;print(hypotrek.__version__, torch.__version__)'"
         )
         r = background(pod, setup, "/root/setup.log", limit_s - (time.time() - started))
-        print("setup exit", r["exit"], r["log"][-500:])
+        (out / "setup.log").write_text(r["log"], encoding="utf-8")
+        print("setup exit", r["exit"], r["log"][-1500:])
         if r["exit"] != 0:
             raise SystemExit("setup failed")
         tests = background(
