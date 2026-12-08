@@ -141,7 +141,9 @@ def main() -> None:
     dpath = root / "digits.csv"
     ddf.to_csv(dpath, index=False)
     dreg = lab.register_dataset("digits", str(dpath), target="digit", folds=5, repeats=1)
-    dsid = lab.create_study("digits cnn", "Does a CNN beat a linear model?", dreg["dataset_id"], metric="accuracy")["study_id"]
+    dsid = lab.create_study(
+        "digits cnn", "Does a CNN beat a linear model?", dreg["dataset_id"], metric="accuracy"
+    )["study_id"]
     base = wait(lab, lab.run_experiment(dsid, "linear", model="linear", role="baseline")["run_id"])
     hyp = lab.propose_hypothesis(
         dsid,
