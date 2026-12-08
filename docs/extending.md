@@ -71,8 +71,7 @@ uv run python scripts/generate_tool_docs.py
 
 ## Roadmap (not yet implemented)
 
-- Tested deep learning (PyTorch) examples and GPU-aware scheduling
-- Container execution backend for stronger isolation
+- GPU-aware scheduling (one run per GPU) and validated remote GPU execution
 - Hyperparameter search as a budgeted experiment type (for example via Optuna)
 - Export of runs and reports to MLflow
 - Text, image, and time-series forecasting workflows

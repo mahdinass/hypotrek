@@ -4,6 +4,42 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Agent benchmark (`benchmarks/agent_benchmark`): Claude Code and Codex, each with and without
+  HypoTrek, on three synthetic tasks with planted mechanisms and three seeds, scored on secret test
+  sets drawn from the deployment distribution. The protocol was committed before the main run.
+- Holdout lineage: registered rows are fingerprinted, overlapping registrations share one holdout
+  budget, and holdouts whose rows became visible elsewhere are marked as exposed.
+- `study_audit`: claims checked against the evidence, plus a bootstrap bias-corrected estimate of
+  the best CV score's selection bias.
+- `hypothesis_withdraw` for hypotheses that will not be tested.
+- Final models: `model_export` (refit on all rows, including the holdout by default),
+  `model_predict`, `model_list`. Models that cannot be pickled are refitted at prediction time.
+- Signed evidence bundles: `hypotrek evidence export | verify | key`, verifiable without the lab.
+- PyTorch models (`pip install 'hypotrek[torch]'`): `torch_mlp` in the catalog and
+  `TorchClassifier` / `TorchRegressor` for custom networks in code mode. `lab_overview` and
+  `hypotrek doctor` report the GPUs PyTorch can see.
+- Optional Docker sandbox (`sandbox_backend: "docker"`): no network, read-only filesystem, CPU,
+  memory and process limits. `docker/Dockerfile` builds the image from the lock file.
+- Per-run memory limit (`memory_limit_mb`) measured over the sandbox's process tree.
+- Registration warnings for repeated measurements of the same entity, rows that repeat each other,
+  date columns with random splits, and overlap with previously registered data.
+- Static audit of code-mode models (file, network, process access), recorded with each run.
+- A release workflow that builds and checks the distribution and can publish to PyPI through
+  trusted publishing.
+
+### Changed
+
+- Tools reject unknown arguments instead of ignoring them, and argument errors list what the tool
+  accepts.
+- `study_status` lists every todo note, so a session that resumes a study sees what was left.
+- The Codex setup adds `required = true` and `startup_timeout_sec`; without them a non-interactive
+  run can start before HypoTrek's tools are available.
+- The ledger schema is migrated automatically from version 1 to 2.
+
 ## [0.1.0] - 2026-12-08
 
 ### Added

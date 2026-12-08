@@ -132,10 +132,15 @@ uv run python examples/scripted_study.py
   mechanisms (`synthetic:churn`, `synthetic:friedman`). Stratified, grouped, and time-ordered splits.
 - **Tasks:** binary and multiclass classification, regression.
 - **Declarative models:** dummy, linear/logistic, k-NN, SVM, decision tree, random forest, extra trees,
-  histogram gradient boosting, gradient boosting, MLP, naive Bayes, and optionally XGBoost and LightGBM,
-  with configurable preprocessing and row-wise derived features.
+  histogram gradient boosting, gradient boosting, MLP, naive Bayes, and optionally XGBoost, LightGBM and
+  a PyTorch network (`torch_mlp`, `pip install 'hypotrek[torch]'`), with configurable preprocessing and
+  row-wise derived features.
 - **Code mode:** any Python file that defines `build_model(params, schema)` and returns a
-  scikit-learn compatible estimator. See [`examples/custom_model.py`](examples/custom_model.py).
+  scikit-learn compatible estimator. See [`examples/custom_model.py`](examples/custom_model.py). Custom
+  PyTorch networks plug in through `hypotrek.torch_models.TorchClassifier` / `TorchRegressor`.
+- **Final models:** `model_export` refits the chosen run on all rows; `model_predict` scores new data.
+- **Evidence:** `hypotrek evidence export` writes a signed bundle that anyone can check with
+  `hypotrek evidence verify`, without access to your lab.
 - **Diagnostics:** confusion and largest errors, performance by feature slice, calibration (ECE),
   permutation importance, prediction instability across CV repeats, fold variance.
 
@@ -165,17 +170,18 @@ Before release, HypoTrek was tested with real agents on data whose ground truth 
 
 ## Status and limitations
 
-HypoTrek is alpha software (0.1). What works today is the tabular supervised-learning workflow:
-binary and multiclass classification and regression on data that fits in memory, run on CPU.
-Known limitations:
+HypoTrek is alpha software. What works today is the tabular supervised-learning workflow: binary and
+multiclass classification and regression on data that fits in memory. Known limitations:
 
-- The sandbox is a separate process with a scrubbed environment, not a container: it keeps evaluation
-  labels and secrets away from experiment code but is not a security boundary against malicious code.
-  See the [threat model](docs/scientific-integrity.md#threat-model-and-limits).
-- Deep learning frameworks and GPUs are not yet tested or scheduled.
-- Fitted model internals (such as coefficients) are not reported; agents see predictions-based metrics
+- The default sandbox is a separate process with a scrubbed environment and time and memory limits. It
+  keeps evaluation labels and secrets away from experiment code but is not a security boundary against
+  malicious code. The optional Docker backend adds network and filesystem isolation (tested on Linux).
+  See [safeguards and security boundaries](docs/scientific-integrity.md#safeguards-and-security-boundaries).
+- PyTorch models are tested on CPU on Linux, macOS and Windows. GPU use is detected and used
+  automatically but has not yet been validated end to end.
+- Image, text and time-series forecasting workflows are not supported yet.
+- Fitted model internals (such as coefficients) are not reported; agents see prediction-based metrics
   and diagnostics only.
-- A hypothesis whose experiment could not be launched stays open; there is no way to withdraw it yet.
 
 Planned work is listed in the [roadmap](docs/extending.md#roadmap-not-yet-implemented). Feedback and
 contributions are welcome.
