@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 
-def churn(n: int = 4000, seed: int = 7) -> tuple[pd.DataFrame, str, str]:
+def churn(n: int = 5000, seed: int = 7) -> tuple[pd.DataFrame, str, str]:
     """Customer churn with a planted leak, an interaction, and a non-linear effect.
 
     Ground truth:
@@ -40,9 +40,9 @@ def churn(n: int = 4000, seed: int = 7) -> tuple[pd.DataFrame, str, str]:
         -1.6
         + 1.2 * m2m
         - 0.6 * (contract == "two-year")
-        + 0.55 * support_calls * m2m
-        + 0.08 * support_calls * (~m2m)
-        + 1.4 * np.exp(-tenure / 8.0)
+        + 0.9 * support_calls * m2m
+        + 0.05 * support_calls * (~m2m)
+        + 2.0 * np.exp(-tenure / 6.0)
         + 0.25 * (tenure > 60)
         + 0.012 * (monthly - 70)
         + 0.15 * paperless

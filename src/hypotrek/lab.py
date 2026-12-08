@@ -502,7 +502,20 @@ class Lab:
             out[metric] = f"{m['mean']:.4f} ± {m['std']:.4f}"
         if r.get("compute_seconds") is not None:
             out["compute_seconds"] = round(r["compute_seconds"], 1)
+        flagged = self._flagged_columns(r["study_id"]) & set(r["spec"]["resolved_features"]["all"])
+        if flagged:
+            out["warning"] = f"uses possible-leakage columns {sorted(flagged)}"
         return out
+
+    def _flagged_columns(self, study_id: str) -> set[str]:
+        cache = self.__dict__.setdefault("_flag_cache", {})
+        if study_id not in cache:
+            s = self._study(study_id)
+            ds = self._dataset(s["dataset_id"])
+            cache[study_id] = {
+                w["column"] for w in ds["warnings"] if w.get("type") == "possible_target_leakage"
+            }
+        return cache[study_id]
 
     def study_status(self, study_id: str) -> dict[str, Any]:
         s = self._study(study_id)
