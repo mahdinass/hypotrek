@@ -16,7 +16,7 @@ that speaks the [Model Context Protocol](https://modelcontextprotocol.io).
                  │ reads data profiles · proposes hypotheses · designs experiments ·    │
                  │ interprets evidence · decides what to try next                       │
                  └──────────────────────────────┬────────────────────────────────────────┘
-                                                │ MCP (28 tools)
+                                                │ MCP (35 tools)
 ┌───────────────────────────────────────────────▼───────────────────────────────────────────────┐
 │ HypoTrek lab                                                                                  │
 │  data guard ─ sealed, encrypted holdout · frozen CV folds · leakage scan                      │
