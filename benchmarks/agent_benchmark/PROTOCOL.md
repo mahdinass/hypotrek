@@ -135,3 +135,11 @@ task.
    the run was stopped were set aside and rerun in the same way. `orchestrate.py` now detects this
    message, sets the session aside and stops, instead of recording it as a failure. The rerun used
    two parallel sessions instead of three to stay within the limit.
+2. **A session cut short by the same limit (2026-12-09).** One more first-launch session,
+   `building_energy-s101-claude-hypotrek`, finished and was scored. Its transcript, however, shows
+   that Claude Code told the agent mid-session that the usage limit had been reached. The agent
+   then wrapped up early and said so in its notes. The session ran before the guard in deviation 1
+   existed, and it was found by searching every transcript for the same message once the run was
+   complete. The same rule was applied to it: it was set aside (not deleted), the session was
+   rerun, and only the rerun is analysed. Its original score was RMSE 12.50 (regret 0.55). No
+   other transcript contains the message.

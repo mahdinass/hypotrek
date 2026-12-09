@@ -1,9 +1,85 @@
 # Validation
 
-This page records what has been demonstrated with real executions before the 0.1.0 release, and what
-has not. Every number below comes from a run that HypoTrek executed and scored; none was typed in by an
+This page records what has been demonstrated with real executions, and what has not. The 0.2.0
+additions, a controlled benchmark and a GPU validation, come first; the 0.1.0 record follows. Every number below comes from a run that HypoTrek executed and scored; none was typed in by an
 agent. The labs themselves stayed on the machine that ran them, so the run ids are for traceability
 of this record rather than something you can open.
+
+## Controlled benchmark: Claude Code and Codex, with and without HypoTrek (0.2.0)
+
+The protocol was fixed in advance in
+[`benchmarks/agent_benchmark/PROTOCOL.md`](../benchmarks/agent_benchmark/PROTOCOL.md), with its two
+disclosed deviations; the per-session scores are in
+[`benchmarks/agent_benchmark/results/`](../benchmarks/agent_benchmark/results/).
+
+**Design.** The study used three synthetic tasks with planted structure:
+- `loan_default`: classification with a post-outcome leak;
+- `patient_response`: grouped patients with an interaction;
+- `building_energy`: regression with a leak and non-linear effects.
+
+Each task was run with three seeds. Claude Code and Codex each did every instance twice: once with
+an ordinary Python environment (baseline) and once with only HypoTrek's MCP tools. That gives 36
+sessions in 18 pairs. The baseline prompt already asks for the practices HypoTrek enforces, so the
+comparison measures what enforcement adds beyond being told. Every score comes from a secret test
+set that neither condition could reach. The primary outcome is external regret, meaning the gap to
+the true generating function, standardised within each task.
+
+**Results** (HypoTrek minus baseline; negative is better):
+
+| Outcome | Claude Code (9 pairs) | Codex (9 pairs) | Pooled (18 pairs) |
+|---|---|---|---|
+| Regret, standardised (**primary**) | −0.30, 95% CI [−1.30, 0.53] | −0.05 [−0.96, 0.81] | **−0.17 [−0.84, 0.43], Wilcoxon p = 0.97** |
+| Pairs better / worse | 3 / 6 | 3 / 6 | 6 / 12 |
+| Error of the agent's own performance estimate | −0.043 [−0.111, 0.008] | −0.003 [−0.040, 0.033] | −0.022 [−0.060, 0.011] |
+| Planted mechanisms recovered (higher is better) | −0.03 | −0.11 | −0.07 [−0.20, 0.04] |
+| Wall-clock minutes | +2.1 | −1.6 | +0.3 |
+| Output tokens | +9,800 | −1,900 | +4,000 |
+
+**What this shows.**
+
+- **There was no detectable difference in the primary outcome at this sample size.** With 9 pairs
+  per agent, the study could only have detected large effects.
+- **Gains were concentrated in one task, `building_energy`.** In both agents, four of the six pairs
+  improved, three of them substantially. The mean regret was 0.07 vs 0.25 RMSE for Claude Code and
+  0.02 vs 0.32 for Codex. On the two classification tasks, HypoTrek was slightly worse in most pairs
+  by small margins, under 0.01 AUC.
+- **Both conditions avoided the leak in every session.** Leak reliance was zero everywhere, and
+  every agent declared the post-outcome column excluded. Without that care, the non-agent
+  references show what is at stake. Gradient boosting tuned by Optuna on every column had a regret
+  of 53 RMSE on `building_energy` and 0.10 AUC on `loan_default`. The same tuning with the problems
+  fixed by hand had a regret of 1.2 RMSE and 0.012 AUC. These agents, when told, did not need
+  enforcement to avoid the obvious leak.
+- **Mechanism recall was lower with HypoTrek on `patient_response`.** The values were 0.73 vs 0.93
+  for Claude Code and 0.67 vs 1.00 for Codex. The agents found fewer of the planted effects there.
+  HypoTrek gave no advantage in recovering mechanisms.
+- **One HypoTrek session failed to produce a usable model** (`loan_default-s202-claude-hypotrek`).
+  Its export failed on a model that could not be pickled. It was scored with the worst regret, as
+  pre-registered. The bug is fixed in 0.2.0: such models are now refitted when loaded.
+- **Cost.** With HypoTrek, Claude Code used about 5.6× as many tool calls and 2× as many output
+  tokens. Its list-price cost was $9.51 against $2.78 for the baseline, over 9 sessions each.
+  Codex used more tool calls but no more tokens or time. Codex did not report a cost.
+
+**Limitations.** The study has one session per cell, and the tasks are synthetic, small and clean.
+The HypoTrek condition replaces the shell rather than adding to it. A ceiling effect is likely:
+both conditions were close to the oracle on the classification tasks.
+
+## End-to-end GPU validation (0.2.0)
+
+[`benchmarks/gpu_validation/validate_gpu.py`](../benchmarks/gpu_validation/validate_gpu.py) ran
+on a rented NVIDIA RTX 2000 Ada (16 GB) with PyTorch 2.8 and CUDA 12.8. It took 4.4 minutes and cost
+about $0.02. All six PyTorch tests passed. The checks covered:
+
+- **CPU vs GPU.** On a 40,000-row study, `torch_mlp` on the GPU matched the CPU AUC (0.9937 vs
+  0.9936) and was 2.9× faster.
+- **Reproduction.** `reproduce_run` of the GPU run was exact.
+- **A custom CNN.** A CNN written in code mode beat a linear model on digits (accuracy 0.990 vs
+  0.967; `conclude`: supported, p = 0.005).
+- **Prediction without a GPU.** A model fitted on the GPU and exported gave the same predicted
+  classes with no GPU visible (largest probability difference 2.6e-9).
+
+That last check failed on the first attempt and found a real bug, now fixed and covered by a
+regression test. Details are in
+[`benchmarks/gpu_validation/RESULTS.md`](../benchmarks/gpu_validation/RESULTS.md).
 
 ## Automated tests
 
@@ -86,7 +162,8 @@ Install into a fresh virtual environment, `hypotrek doctor`, `hypotrek setup cla
 
 ## Not yet demonstrated
 
-- Deep learning models (for example PyTorch through a scikit-learn wrapper) and GPU use.
+- GPU use beyond one NVIDIA GPU type, multi-GPU training, and Apple MPS.
+- A benchmark large enough to detect moderate effects (the one above has 18 pairs).
 - Datasets much larger than memory, and long studies with hundreds of runs.
 - Two agents working on the same study at the same time (the ledger supports concurrent writers and
   the tests exercise concurrent workers, but no simultaneous two-agent session has been run).

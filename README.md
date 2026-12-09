@@ -159,6 +159,17 @@ uv run python examples/scripted_study.py
 Before release, HypoTrek was tested with real agents on data whose ground truth they were not told
 ([details](docs/validation.md)):
 
+- **A controlled benchmark (0.2.0).** Claude Code and Codex each solved three planted-structure
+  tasks across three seeds, once with an ordinary Python environment and once with HypoTrek: 36
+  sessions, with the protocol fixed in advance. On the primary outcome, external regret against the
+  true function, there was **no detectable difference** (pooled standardised difference −0.17,
+  95% CI [−0.84, 0.43]). HypoTrek helped clearly on the regression task with non-linear effects
+  and was slightly worse on the two classification tasks. Both conditions avoided the planted leak
+  in every session. With HypoTrek, Claude Code used about twice the output tokens.
+- **GPU.** On a rented NVIDIA GPU, a PyTorch MLP matched its CPU result 2.9× faster and reproduced
+  exactly. An agent-written CNN was tested through a hypothesis. A GPU-trained model predicted
+  correctly on a machine with no GPU, after a bug this validation found was fixed.
+
 - **Claude Code** worked out a hidden regression function from an anonymous CSV file in 12 runs. It found
   the exact form of the generator, `sin(π·x0·x1)`, `(x2 − 0.5)²`, linear x3 and x4, and five noise
   features, at CV RMSE 0.979 against a noise floor of 1.0. **Codex** then resumed that study with no
@@ -177,8 +188,8 @@ multiclass classification and regression on data that fits in memory. Known limi
   keeps evaluation labels and secrets away from experiment code but is not a security boundary against
   malicious code. The optional Docker backend adds network and filesystem isolation (tested on Linux).
   See [safeguards and security boundaries](docs/scientific-integrity.md#safeguards-and-security-boundaries).
-- PyTorch models are tested on CPU on Linux, macOS and Windows. GPU use is detected and used
-  automatically but has not yet been validated end to end.
+- PyTorch models are tested on CPU on Linux, macOS and Windows. GPU use has been validated end to
+  end on one NVIDIA GPU type (see [validation](docs/validation.md)); multi-GPU and Apple MPS have not.
 - Image, text and time-series forecasting workflows are not supported yet.
 - Fitted model internals (such as coefficients) are not reported; agents see prediction-based metrics
   and diagnostics only.
