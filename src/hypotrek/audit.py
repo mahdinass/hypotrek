@@ -146,6 +146,8 @@ def selection_bias(
     flagged = lab._flagged_columns(study["id"])
     runs = lab.ledger.query("SELECT * FROM runs WHERE study_id = ? AND status = 'succeeded'", (study["id"],))
     runs = [r for r in runs if r["metrics"] and r["metrics"].get(metric, {}).get("mean") is not None]
+    # Runs on resampled folds (replications) are not comparable fold by fold with the others.
+    runs = [r for r in runs if r["spec"].get("resample_seed") is None]
     # Runs using columns flagged as possible leakage are left out when there are clean alternatives,
     # matching the leaderboard, which ranks them last.
     clean = [r for r in runs if not (flagged & set(r["spec"]["resolved_features"]["all"]))]

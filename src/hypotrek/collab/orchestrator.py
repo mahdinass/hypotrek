@@ -16,7 +16,9 @@ The phase protocol::
     re_review      the revisions are reviewed like any other hypothesis
     confirm        every agent with approved hypotheses: run the registered candidate, conclude,
                    record a finding
-    replicate      every agent: re-run other agents' concluded candidates, review their findings
+    replicate      by default the coordinator: re-runs each concluded confirmatory candidate and its
+                   reference on a fresh cross-validation partition (no agent session); with
+                   replication="agents", every agent re-runs other agents' candidates instead
     finalize       the lead agent: freeze one final candidate with a justification
     freeze_review  another agent: approve or object to the freeze
     close          the coordinator: holdout evaluation (if a freeze is approved), report, bundle
@@ -35,6 +37,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
 import secrets
@@ -92,6 +95,9 @@ class CollabConfig:
     answer_schema: dict[str, Any] | None = None
     # Per-phase deadlines in minutes; agents' timeout_minutes otherwise.
     deadlines: dict[str, float] | None = None
+    # Who replicates concluded confirmatory results: "coordinator" (resampled folds, no agent
+    # session) or "agents" (each agent re-runs the others' candidates with run_reproduce).
+    replication: str = "coordinator"
     created: str = field(default_factory=now_iso)
 
 
@@ -125,6 +131,7 @@ def init_collaboration(
     answer_schema: dict[str, Any] | None = None,
     deadlines: dict[str, float] | None = None,
     collab_id: str | None = None,
+    replication: str = "coordinator",
 ) -> dict[str, Any]:
     """Register the agents and the coordinator identities and write the collaboration's state.
 
@@ -137,6 +144,8 @@ def init_collaboration(
                 "A collaborative study must be created with managed governance "
                 "(create_study(..., governance_settings='managed'))."
             )
+    if replication not in ("coordinator", "agents"):
+        raise HypoTrekError("replication must be 'coordinator' or 'agents'.")
     collab_id = collab_id or study_id
     if not collab_id:
         raise HypoTrekError("Give a study id or a collab id.")
@@ -156,7 +165,10 @@ def init_collaboration(
     suffix = collab_id[-6:]
     if f"{COORDINATOR}-{suffix}" not in existing:
         tokens["coordinator"] = lab.add_agent(
-            f"{COORDINATOR}-{suffix}", ["coordinate"], provider="hypotrek", description="Study coordinator"
+            f"{COORDINATOR}-{suffix}",
+            ["coordinate", "replicate"],
+            provider="hypotrek",
+            description="Study coordinator",
         )["token"]
     for a in agents:
         a.port = a.port or _free_port()
@@ -180,6 +192,7 @@ def init_collaboration(
         collab_id,
         answer_schema,
         deadlines,
+        replication,
     )
     first = "explore" if study_id else "setup"
     state = {
@@ -258,7 +271,9 @@ run and the hypothesis). Do not change the candidate and do not register new hyp
 supported or refuted, re-run its candidate with run_reproduce(run_id=<candidate run>, seed=<a new seed>),
 wait for it, and check replication_status. Then review every finding by another agent that is waiting
 for your review (review_submit), taking the replication into account.""",
-    "finalize": """Your task: finalize. Choose the final candidate: prefer supported, independently replicated
+    "finalize": """Your task: finalize. First review every finding by another agent that is waiting for your
+review (review_submit), taking replication_status into account. Then choose the final candidate:
+prefer supported, independently replicated
 confirmatory candidates; if none was supported, choose the best-justified run and say why. Freeze it
 with candidate_freeze and a written justification. Do not request a holdout evaluation: the
 coordinator does that after another agent has reviewed the freeze.""",
@@ -332,6 +347,8 @@ def plan_phase(lab: Lab, cfg: dict[str, Any], ident: dict[str, str], phase: str)
             )
         ]
     if phase == "replicate":
+        if cfg.get("replication", "agents") == "coordinator":
+            return []  # the coordinator's own step (Coordinator.replicate)
         concluded = [
             h for h in hyps if h["kind"] == "confirmatory" and h["status"] in ("supported", "refuted")
         ]
@@ -348,10 +365,14 @@ def plan_phase(lab: Lab, cfg: dict[str, Any], ident: dict[str, str], phase: str)
         pending = lab.ledger.query(
             "SELECT actor FROM freezes WHERE study_id = ? AND status = 'pending'", (sid,)
         )
-        if not pending:
-            return []
-        reviewer = next((a for a in agents if ident[a] != pending[0]["actor"]), None)
-        return [(reviewer, "review")] if reviewer else []
+        if pending:
+            reviewer = next((a for a in agents if ident[a] != pending[0]["actor"]), None)
+            return [(reviewer, "review")] if reviewer else []
+        # No freeze to review: still let agents review findings that wait for them.
+        waiting = lab.ledger.query(
+            "SELECT actor FROM findings WHERE study_id = ? AND status = 'provisional'", (sid,)
+        )
+        return [(a, "review") for a in agents if any(f["actor"] != ident[a] for f in waiting)]
     return []
 
 
@@ -531,6 +552,12 @@ class Coordinator:
         self.study_id = self.cfg["study_id"] = managed[0]["id"]
 
     async def _run_phase(self, clients: dict[str, Any], phase: str) -> None:
+        if phase == "replicate" and self.cfg.get("replication", "agents") == "coordinator":
+            self.state["replications"] = await asyncio.to_thread(self.replicate)
+            self.log(
+                f"phase replicate: {len(self.state['replications'])} hypotheses replicated by the coordinator"
+            )
+            return
         work = plan_phase(self.lab, self.cfg, self.ident, phase)
         self.log(f"phase {phase}: {len(work)} task(s)")
         attempt = 1 + sum(1 for d in self.state["delegations"] if d["phase"] == phase)
@@ -560,6 +587,51 @@ class Coordinator:
     async def _run_phases(self, clients: dict[str, Any]) -> None:
         """The agents' phases up to the coordinator's own 'close' step."""
         await self._run_phases_until(clients, "close")
+
+    def replicate(self, wait_seconds: float = 1800) -> list[dict[str, Any]]:
+        """Re-run each concluded confirmatory candidate and its reference on fresh folds.
+
+        One resample seed per study, so a reference shared by several hypotheses is re-run once.
+        Idempotency keys make the step safe to repeat after an interruption.
+        """
+        sid = self.study_id
+        seed = 1 + int(hashlib.sha256(f"{sid}:replication".encode()).hexdigest()[:6], 16)
+        hyps = [
+            h
+            for h in self.lab.list_hypotheses(sid)
+            if h["kind"] == "confirmatory" and h["status"] in ("supported", "refuted", "inconclusive")
+        ]
+        launched: dict[str, str] = {}
+        for h in hyps:
+            v = self.lab._hypothesis(h["hypothesis_id"]).get("verdict") or {}
+            for rid in (v.get("candidate_run"), v.get("reference_run")):
+                if rid and rid not in launched:
+                    try:
+                        r = self.lab.reproduce_run(
+                            rid, resample_seed=seed, idempotency_key=f"{sid}:replicate:{rid}:{seed}"
+                        )
+                    except HypoTrekError as e:  # e.g. the budget is spent: record it, go on
+                        self.log(f"  replication of {rid} not launched: {e}")
+                        continue
+                    launched[rid] = r.get("run_id") or r.get("duplicate_of")
+        deadline = time.monotonic() + wait_seconds
+        for new in launched.values():
+            while time.monotonic() < deadline:
+                st = self.lab.run_status(new, wait_seconds=min(30, max(1, deadline - time.monotonic())))
+                if st.get("status") not in ("queued", "running"):
+                    break
+        out = []
+        for h in hyps:
+            rs = self.lab.replication_status(h["hypothesis_id"])
+            out.append(
+                {
+                    "hypothesis_id": h["hypothesis_id"],
+                    "verdict": h["status"],
+                    "replicated": rs["replicated"],
+                    "attempts": rs["attempts"],
+                }
+            )
+        return out
 
     def close(self) -> dict[str, Any]:
         """The coordinator's own steps: holdout of the approved freeze, report, evidence bundle."""

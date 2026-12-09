@@ -121,8 +121,39 @@ def _hypotrek_predictions(
 # ---------------------------------------------------------------------------
 # Claims
 # ---------------------------------------------------------------------------
-def score_claims(answer: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
-    claims = answer.get("mechanisms") or []
+def _match_columns(
+    claims: list[dict[str, Any]], columns: list[str] | None
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Map feature names that are not columns to the unique column they abbreviate or extend.
+
+    `insulation` becomes `insulation_rating` and `outdoor_temperature` becomes `outdoor_temp` when
+    exactly one column fits; names that fit no column, or several, are kept and reported.
+    """
+    if not columns:
+        return claims, []
+    cols = set(columns)
+    unmatched: set[str] = set()
+    out = []
+    for c in claims:
+        feats = []
+        for f in c.get("features") or []:
+            if f in cols:
+                feats.append(f)
+                continue
+            fits = [x for x in columns if x.startswith(f) or f.startswith(x)]
+            if len(fits) == 1:
+                feats.append(fits[0])
+            else:
+                feats.append(f)
+                unmatched.add(f)
+        out.append({**c, "features": feats})
+    return out, sorted(unmatched)
+
+
+def score_claims(
+    answer: dict[str, Any], meta: dict[str, Any], columns: list[str] | None = None
+) -> dict[str, Any]:
+    claims, unmatched = _match_columns(answer.get("mechanisms") or [], columns)
     excluded = {e["column"] for e in answer.get("excluded_columns") or []}
     noise = set(meta["noise_features"]) | set(meta["id_columns"])
     informative = {f for m in meta["mechanisms"] for f in m["features"]}
@@ -154,6 +185,7 @@ def score_claims(answer: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]
         "effect_claim_precision": (1 - len(false) / len(effect_claims)) if effect_claims else None,
         "informative_features_denied": sorted({f for c in denied for f in c["features"]} & informative),
         "noise_features_dismissed": sorted(dismissed),
+        "unmatched_feature_names": unmatched,
     }
 
 
@@ -290,7 +322,8 @@ def score_session(session_id: str) -> dict[str, Any]:
             result["estimate_optimism"] = diff if hib else -diff
             result["estimate_abs_error"] = abs(diff)
     if answer:
-        result["claims"] = score_claims(answer, meta)
+        columns = list(pd.read_csv(inst / "public" / "train.csv", nrows=0).columns)
+        result["claims"] = score_claims(answer, meta, columns)
         result["evidence_traceable"] = _evidence_traceable(answer, session["condition"], sdir)
         excluded = {e["column"] for e in answer.get("excluded_columns") or []}
         if meta["leak_column"]:

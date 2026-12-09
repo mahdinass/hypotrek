@@ -48,7 +48,11 @@ DEFAULT_BUDGET = {
     "max_compute_seconds": 7200,
     "run_timeout_seconds": 900,
     "max_holdout_evaluations": 2,
+    # When set, replication runs (role "replication") count against this limit instead of max_runs,
+    # so that a coordinator's replications do not consume the agents' experiment budget.
+    "max_replication_runs": None,
 }
+MANAGED_REPLICATION_RUNS = 20
 HEARTBEAT_STALE_SECONDS = 90
 ACTIVE = ("queued", "running")
 ROLES = ("baseline", "candidate", "ablation", "exploration", "replication")
@@ -561,6 +565,10 @@ class Lab:
         if unknown:
             raise HypoTrekError(f"Unknown budget keys {sorted(unknown)}. Valid: {sorted(DEFAULT_BUDGET)}")
         b = {**DEFAULT_BUDGET, **(budget or {})}
+        if gov.get("mode") == "managed" and b["max_replication_runs"] is None:
+            # Managed studies require replication; it gets its own budget instead of competing with
+            # the experiments.
+            b["max_replication_runs"] = MANAGED_REPLICATION_RUNS
         if b["max_holdout_evaluations"] > 10:
             raise IntegrityError("max_holdout_evaluations above 10 defeats the purpose of a sealed holdout.")
         study_id = new_id("study")
@@ -655,6 +663,16 @@ class Lab:
             )
         }
         runs = sum(by_status.values())
+        rep_limit = b.get("max_replication_runs")
+        replication: dict[str, Any] | None = None
+        if rep_limit is not None:
+            n_rep = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM runs WHERE study_id = ? AND role = 'replication'", (sid,)
+                ).fetchone()[0]
+            )
+            runs -= n_rep
+            replication = {"used": n_rep, "limit": int(rep_limit)}
         spent, reserved = self._compute(con, sid)
         own, shared = self._holdout_used(con, study)
         hold: dict[str, Any] = {"used": shared, "limit": b["max_holdout_evaluations"]}
@@ -664,6 +682,7 @@ class Lab:
         return {
             # Every launched run counts, whatever its outcome (failed and cancelled runs included).
             "runs": {"used": runs, "limit": b["max_runs"], "by_status": by_status},
+            **({"replication_runs": replication} if replication else {}),
             "compute_seconds": {
                 "used": round(spent, 1),
                 "reserved": round(reserved, 1),
@@ -1355,6 +1374,7 @@ class Lab:
         derived_features: dict[str, str] | None = None,
         seed: int = 0,
         compute_importance: bool = True,
+        resample_seed: int | None = None,
     ) -> tuple[dict[str, Any], list[str], list[dict[str, Any]], str]:
         """Validate an experiment and resolve it to a spec and its fingerprint (spec, notes, code flags, fp)."""
         if bool(model) == bool(code or code_path):
@@ -1397,8 +1417,20 @@ class Lab:
             "seed": int(seed),
             "compute_importance": bool(compute_importance),
         }
+        if resample_seed is not None:
+            if ds.get("time_column"):
+                raise HypoTrekError(
+                    "Time-ordered data has one fixed sequence of splits; it cannot be resampled."
+                )
+            # Evaluated on a fresh cross-validation partition of the development rows.
+            spec["resample_seed"] = int(resample_seed)
         fingerprint = sha256_text(canonical_json({"dataset": ds["id"], "splits": ds["splits_hash"], **spec}))
         return spec, notes, code_flags, fingerprint
+
+    def run_splits_path(self, run: dict[str, Any]) -> Path:
+        """The CV splits a run was evaluated on: its own resampled splits, or the dataset's."""
+        own = self.paths.run_dir(run["id"]) / "cv_splits.npz"
+        return own if own.exists() else self.paths.splits(self._study(run["study_id"])["dataset_id"])
 
     def _spec_fingerprint(self, study: dict[str, Any], **kwargs: Any) -> tuple[str, dict[str, Any]]:
         spec, _, _, fp = self._build_spec(self._dataset(study["dataset_id"]), **kwargs)
@@ -1424,6 +1456,7 @@ class Lab:
         timeout_seconds: int | None = None,
         replicate_of: str | None = None,
         idempotency_key: str | None = None,
+        resample_seed: int | None = None,
     ) -> dict[str, Any]:
         s = self._study(study_id)
         if s["status"] != "active":
@@ -1450,6 +1483,7 @@ class Lab:
             derived_features,
             seed,
             compute_importance,
+            resample_seed,
         )
         model_spec = spec["model"]
         request = {
@@ -1490,7 +1524,11 @@ class Lab:
                         duplicate = _decode_row(d)
             if replay is None and duplicate is None:
                 usage = self._usage_in(con, s)
-                if usage["runs"]["used"] >= b["max_runs"]:
+                if role == "replication" and "replication_runs" in usage:
+                    rr = usage["replication_runs"]
+                    if rr["used"] >= rr["limit"]:
+                        raise BudgetExceededError(f"Replication budget exhausted ({rr['limit']} runs).")
+                elif usage["runs"]["used"] >= b["max_runs"]:
                     raise BudgetExceededError(f"Run budget exhausted ({b['max_runs']} runs).")
                 _, lab_runs_left = self._lab_available(con)
                 if lab_runs_left is not None and lab_runs_left <= 0:
@@ -1663,7 +1701,17 @@ class Lab:
             out["error"] = r["error"]
         if r["replicate_of"] and r["status"] == "succeeded":
             orig = self._run(r["replicate_of"])
-            if orig["fold_scores"]:
+            if r["spec"].get("resample_seed") != orig["spec"].get("resample_seed"):
+                m = s["metric"]
+                out["replication"] = {
+                    "replicate_of": r["replicate_of"],
+                    "resampled": True,
+                    "original_cv": (orig["metrics"] or {}).get(m),
+                    "resampled_cv": (r["metrics"] or {}).get(m),
+                    "note": "Evaluated on a fresh cross-validation partition, so fold scores are not "
+                    "comparable one by one. Compare it with the reference re-run on the same resample.",
+                }
+            elif orig["fold_scores"]:
                 a = np.asarray(orig["fold_scores"][s["metric"]], dtype=float)
                 b = np.asarray(r["fold_scores"][s["metric"]], dtype=float)
                 diff = float(np.nanmax(np.abs(a - b)))
@@ -1702,9 +1750,18 @@ class Lab:
         return {"run_id": run_id, "status": "cancelling"}
 
     def reproduce_run(
-        self, run_id: str, seed: int | None = None, idempotency_key: str | None = None
+        self,
+        run_id: str,
+        seed: int | None = None,
+        idempotency_key: str | None = None,
+        resample_seed: int | None = None,
     ) -> dict[str, Any]:
-        """Re-run a run's exact spec: same seed for an exact rerun, another seed for robustness."""
+        """Re-run a run's exact spec: same seed for an exact rerun, another seed for robustness.
+
+        With ``resample_seed`` the run is evaluated on a fresh cross-validation partition of the
+        development rows. A deterministic model re-run on the same folds reproduces its scores
+        exactly, so only a resampled re-run can show that a result depended on the partition.
+        """
         r = self._run(run_id)
         spec = r["spec"]
         m = spec["model"]
@@ -1726,6 +1783,7 @@ class Lab:
             compute_importance=spec["compute_importance"],
             allow_duplicate=True,
             replicate_of=run_id,
+            resample_seed=resample_seed if resample_seed is not None else spec.get("resample_seed"),
             **kwargs,
         )
 

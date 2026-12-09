@@ -23,7 +23,9 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 BENCH = HERE.parent / "agent_benchmark"
@@ -65,26 +67,72 @@ def _command(block: str, arm: str, task: str, seed: int, sid: str) -> tuple[list
     ], HERE  # fmt: skip
 
 
-def _rate_limited(sdir: Path) -> bool:
+def _limit_message(sdir: Path) -> str | None:
+    """The CLI's usage-limit error, if any session of the cell ended on one.
+
+    Only error lines count (a Codex ``error`` / ``turn.failed`` event, a Claude ``result`` event),
+    so an agent writing the words "rate limit" in its notes does not trigger it.
+    """
     for f in sdir.rglob("transcript.jsonl"):
-        if RATE_LIMIT.search(f.read_text(encoding="utf-8", errors="replace")):
-            return True
-    return False
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            if RATE_LIMIT.search(line) and re.search(r'"type":\s*"(error|turn\.failed|result)"', line):
+                return line[:500]
+    return None
 
 
-def run_block(block: str, task: str, seed: int, prefix: str, log: Path) -> None:
+def reset_time(message: str, now: datetime) -> datetime | None:
+    """When a usage limit resets, from the CLI's message, in local time; None if not stated.
+
+    Codex: "... try again at 4:40 AM."  Claude: "... resets 5pm" or "...|<unix seconds>".
+    """
+    m = re.search(r"\|(\d{10})\b", message)
+    if m:
+        return datetime.fromtimestamp(int(m.group(1)))
+    m = re.search(r"(?:try again at|resets(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b", message, re.I)
+    if not m:
+        return None
+    hour = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "p" else 0)
+    t = now.replace(hour=hour, minute=int(m.group(2) or 0), second=0, microsecond=0)
+    return t if t > now else t + timedelta(days=1)
+
+
+def run_block(block: str, task: str, seed: int, prefix: str, log: Path, max_limit_waits: int = 12) -> None:
     def say(msg: str) -> None:
         line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{block}] {msg}"
         print(line, flush=True)
         with open(log, "a", encoding="utf-8") as f:
             f.write(line + "\n")
 
+    waits = 0
     for arm in order(block, task, seed):
         sid = cell_id(prefix, task, seed, block, arm)
+        while True:
+            outcome = _run_cell(block, arm, task, seed, sid, say)
+            if outcome != "limited":
+                break
+            # Wait out the subscription's limit; never switch model or account.
+            waits += 1
+            if waits > max_limit_waits:
+                say(f"stopping: {max_limit_waits} usage-limit waits in this block")
+                return
+            msg = _last_limit.get(sid, "")
+            until = reset_time(msg, datetime.now()) or datetime.now() + timedelta(minutes=30)
+            until += timedelta(minutes=3)
+            say(f"waiting until {until:%Y-%m-%d %H:%M} for the usage limit to reset, then rerunning {sid}")
+            while datetime.now() < until:
+                time.sleep(30)
+
+
+_last_limit: dict[str, str] = {}
+
+
+def _run_cell(block: str, arm: str, task: str, seed: int, sid: str, say: Any) -> str:
+    """Run one cell to completion: 'done', 'skipped', 'failed' or 'limited'."""
+    if True:
         sdir = session_dir(sid)
         if (sdir / "session.json").exists():
             say(f"skip {sid}: finished")
-            continue
+            return "skipped"
         for attempt in (1, 2):
             if sdir.exists():
                 dest = bench_root() / "incomplete" / f"{sid}-{int(time.time())}"
@@ -95,24 +143,28 @@ def run_block(block: str, task: str, seed: int, prefix: str, log: Path) -> None:
             say(f"start {sid} (attempt {attempt})")
             t0 = time.time()
             proc = subprocess.run(cmd, cwd=cwd, check=False, capture_output=True, text=True)
-            if sdir.exists() and _rate_limited(sdir):
-                dest = bench_root() / "quarantine_ratelimit" / sid
+            limit = _limit_message(sdir) if sdir.exists() else None
+            if limit:
+                # Not an attempt by the agents: set aside (kept and reported), rerun after the reset.
+                dest = bench_root() / "quarantine_ratelimit" / f"{sid}-{int(time.time())}"
                 dest.parent.mkdir(exist_ok=True)
                 shutil.move(str(sdir), str(dest))
-                say(f"usage limit in {sid}: set aside; the block stops here")
-                return
+                _last_limit[sid] = limit
+                say(f"usage limit in {sid}: set aside as {dest.name}")
+                return "limited"
             if (sdir / "session.json").exists():
                 break
             say(f"{sid} failed (exit {proc.returncode}): {proc.stderr.strip()[-600:]}")
         else:
             say(f"{sid} failed twice; continuing with the next cell")
-            continue
+            return "failed"
         score = subprocess.run(
             [str(hypotrek_python()), "score.py", sid], cwd=BENCH, check=False, capture_output=True, text=True
         )
         say(
             f"done {sid} in {time.time() - t0:.0f}s; score: {score.stdout.strip()[-300:]} {score.stderr.strip()[-300:]}"
         )
+        return "done"
 
 
 def main() -> None:

@@ -240,6 +240,13 @@ def build_server(
         max_compute_seconds: int | None = None,
         run_timeout_seconds: int | None = None,
         max_holdout_evaluations: int | None = None,
+        max_replication_runs: Annotated[
+            int | None,
+            Field(
+                description="Separate limit for replication runs, so they do not use max_runs. "
+                "Default: none for open studies, 20 for managed ones"
+            ),
+        ] = None,
         governance: Annotated[
             Literal["open", "managed"] | None,
             Field(
@@ -259,6 +266,7 @@ def build_server(
                 "max_compute_seconds": max_compute_seconds,
                 "run_timeout_seconds": run_timeout_seconds,
                 "max_holdout_evaluations": max_holdout_evaluations,
+                "max_replication_runs": max_replication_runs,
             }.items()
             if v is not None
         }
@@ -470,12 +478,21 @@ def build_server(
             Field(description="Omit for an exact rerun; give another seed to test robustness to the seed"),
         ] = None,
         idempotency_key: IdemKey = None,
+        resample_seed: Annotated[
+            int | None,
+            Field(
+                description="Evaluate on a fresh cross-validation partition drawn with this seed. "
+                "A deterministic model re-run on the same folds always reproduces its scores; re-run "
+                "the reference with the same resample_seed to compare them"
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Re-execute a run's exact spec. With the same seed run_status on the replica reports whether
-        the fold scores were reproduced exactly; with another seed it is a robustness replication. A
-        replication by another agent than the original's counts as independent.
+        the fold scores were reproduced exactly; with another seed it is a robustness replication; with
+        resample_seed it is evaluated on new folds. A replication by another agent than the original's
+        counts as independent.
         """
-        return lab_for(ctx).reproduce_run(run_id, seed, idempotency_key)
+        return lab_for(ctx).reproduce_run(run_id, seed, idempotency_key, resample_seed)
 
     @tool(READ)
     def runs_compare(

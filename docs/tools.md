@@ -82,6 +82,7 @@ compute budget (defaults: 200 runs, 7200 s compute, 900 s per run, 2 holdout eva
 | `max_compute_seconds` | int |  |  |
 | `run_timeout_seconds` | int |  |  |
 | `max_holdout_evaluations` | int |  |  |
+| `max_replication_runs` | int |  | Separate limit for replication runs, so they do not use max_runs. Default: none for open studies, 20 for managed ones |
 | `governance` | `open` \| `managed` |  | open (default): single-agent rules. managed: registered agent identities, independent review of confirmatory hypotheses, findings and the final-candidate freeze, and replication before a finding counts as confirmed |
 
 ### `study_status`
@@ -211,14 +212,16 @@ Stop a queued or running experiment.
 ### `run_reproduce`
 
 Re-execute a run's exact spec. With the same seed run_status on the replica reports whether
-the fold scores were reproduced exactly; with another seed it is a robustness replication. A
-replication by another agent than the original's counts as independent.
+the fold scores were reproduced exactly; with another seed it is a robustness replication; with
+resample_seed it is evaluated on new folds. A replication by another agent than the original's
+counts as independent.
 
 | parameter | type | required | description |
 |---|---|---|---|
 | `run_id` | string | yes |  |
 | `seed` | int |  | Omit for an exact rerun; give another seed to test robustness to the seed |
 | `idempotency_key` | string |  | Optional client-chosen key; a retried call with the same key returns the original result |
+| `resample_seed` | int |  | Evaluate on a fresh cross-validation partition drawn with this seed. A deterministic model re-run on the same folds always reproduces its scores; re-run the reference with the same resample_seed to compare them |
 
 ## Analysis
 

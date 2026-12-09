@@ -16,8 +16,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -129,12 +131,20 @@ async def _team_baseline(block: str, meta: dict[str, Any], sdir: Path) -> dict[s
             _wait_for_card(url, procs[a])
             clients[a] = a2a_client.AgentClient(url, tokens[a])
             await clients[a].connect()
+        revised: list[str] = []
         for phase in tp.PHASES[1:]:
             who = (
                 AGENTS
-                if phase in ("explore", "review", "revise", "re_review", "confirm", "replicate")
+                if phase in ("explore", "review", "confirm", "replicate")
                 else (["partner"] if phase == "final_review" else ["lead"])
             )
+            # As in the HypoTrek team: revise only after an objection, re-review only a revision.
+            if phase == "revise":
+                who = revised = [a for a in AGENTS if _objected(work, a)]
+            elif phase == "re_review":
+                who = [_other(a) for a in revised]
+            if not who:
+                continue
 
             async def one(agent: str, phase: str = phase) -> dict[str, Any]:
                 other = "partner" if agent == "lead" else "lead"
@@ -181,7 +191,61 @@ async def _team_baseline(block: str, meta: dict[str, Any], sdir: Path) -> dict[s
                 await c.close()
         for p in procs.values():
             _kill_tree(p)
-    return {"delegations": delegations, "answer": answer}
+    return {"delegations": delegations, "answer": answer, "process": _baseline_process(work)}
+
+
+def _other(agent: str) -> str:
+    return "partner" if agent == "lead" else "lead"
+
+
+def _objected(work: Path, agent: str) -> bool:
+    review = work / "reviews" / f"{_other(agent)}-on-{agent}.md"
+    return review.exists() and bool(
+        re.search(r"\bOBJECT\b", review.read_text(encoding="utf-8", errors="replace"))
+    )
+
+
+def _baseline_process(work: Path) -> dict[str, Any]:
+    """Review outcomes in the baseline team's files (counted from APPROVE / OBJECT markers)."""
+    out: dict[str, Any] = {"approve": 0, "object": 0, "review_files": 0}
+    for f in sorted((work / "reviews").glob("*.md")):
+        text = f.read_text(encoding="utf-8", errors="replace")
+        out["review_files"] += 1
+        out["approve"] += len(re.findall(r"\bAPPROVE\b", text))
+        out["object"] += len(re.findall(r"\bOBJECT\b", text))
+    out["revised_by"] = [a for a in AGENTS if "Revised claims" in _read(work / "notes" / f"{a}.md")]
+    return out
+
+
+def _read(p: Path) -> str:
+    return p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
+
+
+def _hypotrek_process(lab: Any, study_id: str | None, state: dict[str, Any]) -> dict[str, Any]:
+    """Review, revision and replication outcomes recorded in the HypoTrek team's lab."""
+    if not study_id:
+        return {}
+    q = lab.ledger.query
+    reviews = q("SELECT target_type, decision FROM reviews WHERE study_id = ?", (study_id,))
+    hyps = q("SELECT status, kind, parent_id FROM hypotheses WHERE study_id = ?", (study_id,))
+    reps = state.get("replications") or []
+    return {
+        "approve": sum(r["decision"] == "approve" for r in reviews),
+        "object": sum(r["decision"] == "object" for r in reviews),
+        "objections_by_target": {
+            t: sum(r["decision"] == "object" and r["target_type"] == t for r in reviews)
+            for t in ("hypothesis", "finding", "freeze")
+        },
+        "hypotheses": len(hyps),
+        "confirmatory": sum(h["kind"] == "confirmatory" for h in hyps),
+        "withdrawn": sum(h["status"] == "withdrawn" for h in hyps),
+        "revisions": sum(bool(h["parent_id"]) for h in hyps),
+        "verdicts": {
+            v: sum(h["status"] == v for h in hyps) for v in ("supported", "refuted", "inconclusive")
+        },
+        "replications": len(reps),
+        "replicated": sum(bool(r.get("replicated")) for r in reps),
+    }
 
 
 # ------------------------------------------------------------------------------------- arm D
@@ -203,7 +267,7 @@ def _team_hypotrek(block: str, meta: dict[str, Any], sdir: Path) -> dict[str, An
         lead="lead",
         answer_schema=ANSWER_SCHEMA,
         deadlines=tp.PHASE_MINUTES,
-        collab_id=f"cb_{sdir.name[-20:]}",
+        collab_id="cb_" + hashlib.sha256(sdir.name.encode()).hexdigest()[:10],
     )
 
     def prompt(agent: str, phase: str) -> str:
@@ -225,6 +289,8 @@ def _team_hypotrek(block: str, meta: dict[str, Any], sdir: Path) -> dict[str, An
         ],
         "answer": state.get("final_answer"),
         "coordinator": {k: result.get(k) for k in ("status", "study_id", "holdout")},
+        "replications": state.get("replications"),
+        "process": _hypotrek_process(coord.lab, coord.study_id, state),
     }
 
 
@@ -258,6 +324,11 @@ def run(block: str, arm: str, task: str, seed: int, session_id: str | None = Non
     agent_seconds = sum(
         float((d.get("usage") or {}).get("wall_seconds") or d.get("seconds") or 0) for d in out["delegations"]
     )
+    usage = [d.get("usage") or {} for d in out["delegations"]]
+
+    def total(*keys: str) -> float:
+        return sum(float(u.get(k) or 0) for u in usage for k in keys)
+
     record = {
         "session_id": sid,
         "agent": block,
@@ -270,6 +341,17 @@ def run(block: str, arm: str, task: str, seed: int, session_id: str | None = Non
         "started": started.isoformat(timespec="seconds"),
         "wall_seconds": round(wall, 1),
         "agent_seconds": round(agent_seconds, 1),
+        "agent_sessions": len(out["delegations"]),
+        # Same keys as a single-agent session, summed over the team's sessions.
+        "tokens": {
+            "input": total("input_tokens"),
+            "cache_creation": total("cache_creation_input_tokens"),
+            "cache_read": total("cache_read_input_tokens"),
+            "cached_input": total("cached_input_tokens"),
+            "output": total("output_tokens"),
+            "reasoning_output": total("reasoning_output_tokens"),
+        },
+        "cost_usd_list_price": total("cost_usd_list_price_estimate") or None,
         "settings": {**SETTINGS, "phase_runs": tp.PHASE_RUNS, "phase_minutes": tp.PHASE_MINUTES},
         "requested_model": _model(block),
         "versions": _versions(block),

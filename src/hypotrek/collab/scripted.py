@@ -169,6 +169,7 @@ def run_task(payload: dict[str, Any], cancel: threading.Event, token: str | None
         )
 
     if kind == "finalize":
+        run_task({**payload, "kind": "review"}, cancel, token)  # findings waiting for this agent first
         best, score = None, None
         metric = lab._study(sid)["metric"]
         for h in lab.list_hypotheses(sid):

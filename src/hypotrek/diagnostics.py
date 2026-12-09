@@ -18,7 +18,7 @@ ANALYSES = ("errors", "slices", "calibration", "importance", "uncertainty", "fol
 
 
 def _oof(lab: Any, run: dict[str, Any], ds: dict[str, Any], repeat: int = 0) -> tuple[np.ndarray, np.ndarray]:
-    pairs, repeat_ids = datasets.load_splits(lab.paths.splits(ds["id"]))
+    pairs, repeat_ids = datasets.load_splits(lab.run_splits_path(run))
     with np.load(lab.paths.run_dir(run["id"]) / "predictions.npz", allow_pickle=False) as z:
         idx, preds = [], []
         for i, (_, va) in enumerate(pairs):
@@ -68,7 +68,7 @@ def analyze(
 
     if analysis == "folds":
         scores = run["fold_scores"][primary]
-        _, repeat_ids = datasets.load_splits(lab.paths.splits(ds["id"]))
+        _, repeat_ids = datasets.load_splits(lab.run_splits_path(run))
         arr = np.array([s for s in scores if s is not None], dtype=float)
         return {
             **base,
@@ -216,7 +216,7 @@ def analyze(
 
     # uncertainty
     out: dict[str, Any] = dict(base)
-    _, repeat_ids = datasets.load_splits(lab.paths.splits(ds["id"]))
+    _, repeat_ids = datasets.load_splits(lab.run_splits_path(run))
     second = None
     if max(repeat_ids) >= 1:
         idx2, pred2 = _oof(lab, run, ds, repeat=1)

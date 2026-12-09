@@ -210,8 +210,13 @@ def cv_splits(
     seed: int,
     group_column: str | None,
     time_column: str | None,
+    shuffle_groups: bool = False,
 ) -> tuple[list[tuple[np.ndarray, np.ndarray]], list[int], str]:
-    """Return frozen (train, val) index pairs, the repeat id of each, and a description."""
+    """Return frozen (train, val) index pairs, the repeat id of each, and a description.
+
+    ``shuffle_groups`` assigns groups to folds at random (seeded) instead of by size; resampled
+    replications use it, because the default group assignment has no randomness to resample.
+    """
     from sklearn.model_selection import GroupKFold, RepeatedKFold, RepeatedStratifiedKFold, TimeSeriesSplit
 
     idx = np.arange(len(dev))
@@ -226,7 +231,11 @@ def cv_splits(
         pairs = [(order[tr], order[va]) for tr, va in tss.split(order)]
         return pairs, [0] * len(pairs), f"time-series split, {folds} expanding windows"
     if group_column:
-        gkf = GroupKFold(n_splits=folds)
+        gkf = (
+            GroupKFold(n_splits=folds, shuffle=True, random_state=seed)
+            if shuffle_groups
+            else GroupKFold(folds)
+        )
         pairs = list(gkf.split(idx, groups=dev[group_column].values))
         return pairs, [0] * len(pairs), f"group k-fold, {folds} folds by '{group_column}'"
     if is_classification(task):

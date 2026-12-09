@@ -98,9 +98,11 @@ approved, exactly as you proposed them, and add the results and your conclusions
 `notes/{name}.md`. Do not change an approved experiment. Answer with a JSON summary.""",
     "replicate": """\
 ## This phase: replicate ({minutes} minutes, at most {runs} model evaluations for you)
-Re-run the confirmation experiments recorded in `notes/{other}.md` with a different random seed,
-and write in `reviews/{name}-replication-of-{other}.md` whether each conclusion held. Answer with a
-JSON summary.""",
+Re-run the confirmation experiments recorded in `notes/{other}.md` on a new cross-validation
+partition (a different split seed), re-running the model each claim is compared with on the same
+partition, and write in `reviews/{name}-replication-of-{other}.md` whether each conclusion held. A
+deterministic model re-run on the same folds always gives the same scores, so that would not test
+anything. Answer with a JSON summary.""",
     "finalize": """\
 ## This phase: finalize ({minutes} minutes)
 Choose the final model, taking both agents' notes, the reviews and the replications into account,
@@ -131,8 +133,9 @@ everything you do is recorded under your name and visible to the other agent (`s
   "reference_run": "<a succeeded run id>"}} before its candidate runs; the other agent must
   approve it (`review_submit`) before the candidate can run, and it runs exactly as registered;
 - you never review your own work; reviews are approve or object, with specific reasons;
-- a finding counts as confirmed only after the other agent has reviewed it and independently
-  replicated its hypothesis (`run_reproduce` with another seed);
+- a finding counts as confirmed only after the other agent has reviewed it and its hypothesis has
+  been replicated: after the confirm phase the coordinator re-runs every concluded candidate and its
+  reference on a fresh cross-validation partition (`replication_status` shows the result);
 - the final candidate is frozen (`candidate_freeze`) by the lead and approved by the other agent;
   the coordinator, not an agent, then evaluates it once on the sealed holdout.
 Use `overlap_check` before launching a run or registering a hypothesis. The final model is a
@@ -175,20 +178,17 @@ For each of your confirmatory hypotheses that {other} approved: launch exactly i
 candidate (role="candidate"), wait for it, conclude it against the registered reference without
 overriding the statistical verdict, and record a finding citing the run and the hypothesis.
 Answer with a JSON summary.""",
-    "replicate": """\
-## This phase: replicate ({minutes} minutes, at most {runs} model evaluations for you)
-For each confirmatory hypothesis by {other} concluded as supported or refuted, re-run its
-candidate with `run_reproduce` and a new seed, wait for it, and check `replication_status`. Then
-review every finding by {other} that is waiting for your review. Answer with a JSON summary.""",
     "finalize": """\
 ## This phase: finalize ({minutes} minutes, no new model selection)
-Choose the final model, taking the confirmed findings, the reviews and the replications into
-account, and freeze it with `candidate_freeze` and a written justification. Answer with a JSON
-summary.""",
+First review every finding by {other} that is waiting for your review (`review_submit`), taking
+`replication_status` into account. Then choose the final model, taking the findings, the reviews
+and the replications into account, and freeze it with `candidate_freeze` and a written
+justification. Answer with a JSON summary.""",
     "final_review": """\
 ## This phase: final review ({minutes} minutes, no model evaluations)
-Review the final-candidate freeze by {other} (`study_brief` lists it) and approve or object with
-`review_submit`, with specific reasons. Answer with a JSON summary.""",
+Review every finding by {other} that is waiting for your review, and the final-candidate freeze by
+{other} (`study_brief` lists them), and approve or object to each with `review_submit`, with
+specific reasons, taking `replication_status` into account. Answer with a JSON summary.""",
     "report": """\
 ## This phase: final answer ({minutes} minutes, no model evaluations)
 The coordinator has evaluated the frozen candidate on the sealed holdout (see `study_status`).
@@ -213,7 +213,9 @@ def preamble(
     else:
         tools = HYPOTREK_TOOLS.format(data_path=data_path)
         run_id_rule = "the HypoTrek run id of the team's final model."
-    per_phase = ", ".join(f"{k} {v} each" for k, v in PHASE_RUNS.items())
+    # In the HypoTrek team the coordinator replicates (outside the agents' budget).
+    phases = {k: v for k, v in PHASE_RUNS.items() if arm == "team-baseline" or k != "replicate"}
+    per_phase = ", ".join(f"{k} {v} each" for k, v in phases.items())
     team = TEAM.format(
         name=name,
         other=other,

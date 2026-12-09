@@ -323,7 +323,25 @@ def execute_run(lab: Lab, run_id: str) -> None:
             dev = lab.load_dev(ds["id"])
             y = _encode_target(ds, dev[ds["target"]])
             X = dev[cols]
-            pairs, repeat_ids = datasets.load_splits(lab.paths.splits(ds["id"]))
+            splits_hash = ds["splits_hash"]
+            if spec.get("resample_seed") is not None:
+                split = ds["split"]
+                pairs, repeat_ids, _ = datasets.cv_splits(
+                    dev,
+                    ds["target"],
+                    task,
+                    int(split["folds"]),
+                    int(split["repeats"]),
+                    int(spec["resample_seed"]),
+                    ds.get("group_column"),
+                    None,
+                    shuffle_groups=True,
+                )
+                run_dir.mkdir(parents=True, exist_ok=True)
+                datasets.save_splits(run_dir / "cv_splits.npz", pairs, repeat_ids)
+                splits_hash = sha256_file(run_dir / "cv_splits.npz")
+            else:
+                pairs, repeat_ids = datasets.load_splits(lab.paths.splits(ds["id"]))
             perm_cols = cols if spec["compute_importance"] and len(cols) <= MAX_IMPORTANCE_FEATURES else []
             jobs = []
             for i, (tr, va) in enumerate(pairs):
@@ -397,7 +415,7 @@ def execute_run(lab: Lab, run_id: str) -> None:
             provenance = {
                 "dataset_id": ds["id"],
                 "dev_hash": ds["dev_hash"],
-                "splits_hash": ds["splits_hash"],
+                "splits_hash": splits_hash,
                 "spec_fingerprint": r["fingerprint"],
                 "code_hash": spec["model"].get("code_hash"),
                 "seed": spec["seed"],

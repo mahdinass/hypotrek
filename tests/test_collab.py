@@ -214,22 +214,26 @@ def test_two_agents_collaborate_end_to_end_over_a2a(lab: Lab) -> None:
         "explore",
         "review",
         "confirm",
-        "replicate",
         "finalize",
         "freeze_review",
         "report",
+    }
+    # Replication is the coordinator's own step, on fresh folds, with no agent session.
+    assert {r["hypothesis_id"] for r in orchestrator.load_state(lab, sid)[0]["replications"]} == {
+        h["hypothesis_id"] for h in lab.list_hypotheses(sid)
     }
 
     # The board mirrors every A2A task, attributed to the agent that did it.
     tasks = lab.task_list(sid)
     assert len(tasks) == len(states) and all(t["external_id"] and t["status"] == "completed" for t in tasks)
 
-    # Each agent's hypothesis was approved by the other, run, concluded, replicated by the other.
+    # Each agent's hypothesis was approved by the other, run, concluded, and replicated on resampled
+    # folds by the coordinator, against the reference re-run on the same folds.
     hyps = lab.list_hypotheses(sid)
     assert len(hyps) == 2 and {h["status"] for h in hyps} == {"supported"}
     for h in hyps:
         rep = lab.replication_status(h["hypothesis_id"])
-        assert rep["replicated"] and all(a["actor"] != h["actor"] for a in rep["attempts"])
+        assert rep["replicated"] and all(a["actor"] != h["actor"] and a["resampled"] for a in rep["attempts"])
         reviewers = {
             r["actor"]
             for r in lab.ledger.query("SELECT actor FROM reviews WHERE target_id = ?", (h["hypothesis_id"],))

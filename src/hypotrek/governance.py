@@ -220,7 +220,8 @@ def evidence_class(
 ) -> str:
     """What kind of evidence a run is, fixed when it is launched.
 
-    ``exact_rerun`` (same spec and seed), ``seed_robustness`` (same spec, another seed); either is
+    ``exact_rerun`` (same spec and seed), ``seed_robustness`` (same spec, another seed),
+    ``resample_robustness`` (same spec on a fresh cross-validation partition); each is
     ``independent_`` when launched by an agent other than the original run's. ``confirmatory`` is the
     pre-registered, reviewed candidate of a confirmatory hypothesis; everything else is ``exploratory``.
     External replication (new data) is not a run property: it is a study on another dataset.
@@ -230,7 +231,10 @@ def evidence_class(
         from hypotrek.util import loads
 
         ospec = loads(orig["spec"]) if orig else {}
-        kind = "exact_rerun" if ospec.get("seed") == spec.get("seed") else "seed_robustness"
+        if spec.get("resample_seed") is not None and spec.get("resample_seed") != ospec.get("resample_seed"):
+            kind = "resample_robustness"
+        else:
+            kind = "exact_rerun" if ospec.get("seed") == spec.get("seed") else "seed_robustness"
         if orig is not None and orig["actor"] != lab.actor:
             kind = "independent_" + kind
         return kind
@@ -505,7 +509,8 @@ def replication_state(lab: Any, hypothesis_id: str) -> dict[str, Any]:
 
     A replication counts when an agent other than the candidate's author re-ran the candidate
     (``reproduce_run``, optionally with another seed) and the paired test of that re-run against
-    the same reference gives the same verdict.
+    the same reference gives the same verdict. A re-run on resampled folds is compared with a
+    re-run of the reference on the same resampled folds; until one exists it is pending.
     """
     from hypotrek import stats
 
@@ -519,7 +524,30 @@ def replication_state(lab: Any, hypothesis_id: str) -> dict[str, Any]:
     for r in lab.ledger.query(
         "SELECT * FROM runs WHERE replicate_of = ? AND status = 'succeeded' ORDER BY created", (cand["id"],)
     ):
-        test = lab._paired_test(r, ref, v["metric"])
+        base = ref
+        if r["spec"].get("resample_seed") is not None:
+            same = [
+                x
+                for x in lab.ledger.query(
+                    "SELECT * FROM runs WHERE replicate_of = ? AND status = 'succeeded' ORDER BY created",
+                    (ref["id"],),
+                )
+                if x["provenance"]["splits_hash"] == r["provenance"]["splits_hash"]
+            ]
+            if not same:
+                attempts.append(
+                    {
+                        "run_id": r["id"],
+                        "actor": r["actor"],
+                        "evidence_class": r.get("evidence_class"),
+                        "independent": r["actor"] != cand["actor"],
+                        "verdict": None,
+                        "note": "Pending: the reference has not been re-run on the same resampled folds.",
+                    }
+                )
+                continue
+            base = same[0]
+        test = lab._paired_test(r, base, v["metric"])
         pred = h["prediction"]
         verdict = stats.decide(pred["expect"], test["ci_low"], test["ci_high"], pred["min_effect"])
         attempts.append(
@@ -528,6 +556,8 @@ def replication_state(lab: Any, hypothesis_id: str) -> dict[str, Any]:
                 "actor": r["actor"],
                 "evidence_class": r.get("evidence_class"),
                 "independent": r["actor"] != cand["actor"],
+                "resampled": r["spec"].get("resample_seed") is not None,
+                "reference_run": base["id"],
                 "verdict": verdict,
                 "ci": [round(test["ci_low"], 6), round(test["ci_high"], 6)],
             }

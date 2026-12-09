@@ -266,3 +266,47 @@ def test_v2_labs_are_migrated_to_v3(tmp_path: Path) -> None:
     assert lab2._run(rid)["reserved_seconds"] == lab2._run(rid)["spec"]["timeout_seconds"]
     assert lab2._budget_usage(lab2._study(sid))["compute_seconds"]["reserved"] > 0
     assert lab2.verify()["ok"]
+
+
+def test_resampled_replication_is_paired_with_the_reference_on_the_same_folds(team: dict[str, Any]) -> None:
+    sid, alice, bob = team["sid"], team["labs"]["alice"], team["labs"]["bob"]
+    ref = _baseline(team)
+    hid = alice.propose_hypothesis(sid, "A random forest beats the linear baseline", "r")["hypothesis_id"]
+    cand = alice.run_experiment(sid, "rf", model="random_forest", role="candidate", hypothesis_id=hid)[
+        "run_id"
+    ]
+    _fake_success(alice, cand, [0.97, 0.98])
+    alice.conclude_hypothesis(hid, cand, ref, "better")
+
+    rep = bob.reproduce_run(cand, resample_seed=5)["run_id"]
+    assert bob._run(rep)["spec"]["resample_seed"] == 5
+    assert bob._run(rep)["evidence_class"] == "independent_resample_robustness"
+    _fake_success(bob, rep, [0.96, 0.97], splits_hash="resampled-5")
+    # The candidate's re-run cannot be compared with the reference's original folds.
+    state = alice.replication_status(hid)
+    assert not state["replicated"] and state["attempts"][0]["verdict"] is None
+
+    ref_rep = bob.reproduce_run(ref, resample_seed=5)["run_id"]
+    _fake_success(bob, ref_rep, [0.90, 0.90], splits_hash="resampled-5")
+    state = alice.replication_status(hid)
+    assert state["replicated"]
+    assert state["attempts"][0]["resampled"] and state["attempts"][0]["reference_run"] == ref_rep
+
+
+def test_a_replication_budget_keeps_replications_out_of_the_run_budget(offline_lab: Lab) -> None:
+    lab = offline_lab
+    lab.register_dataset("iris", "sklearn:iris")
+    sid = lab.create_study("B", "o", "iris", "accuracy", budget={"max_runs": 1, "max_replication_runs": 1})[
+        "study_id"
+    ]
+    run = lab.run_experiment(sid, "base", model="linear", role="baseline")["run_id"]
+    _fake_success(lab, run, [0.9])
+    usage = lab._budget_usage(lab._study(sid))
+    assert usage["runs"]["used"] == 1 and usage["replication_runs"] == {"used": 0, "limit": 1}
+    lab.reproduce_run(run, resample_seed=3)  # allowed although max_runs is spent
+    usage = lab._budget_usage(lab._study(sid))
+    assert usage["runs"]["used"] == 1 and usage["replication_runs"]["used"] == 1
+    with pytest.raises(Exception, match="Replication budget exhausted"):
+        lab.reproduce_run(run, resample_seed=4)
+    with pytest.raises(Exception, match="Run budget exhausted"):
+        lab.run_experiment(sid, "more", model="dummy")

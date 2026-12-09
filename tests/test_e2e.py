@@ -206,3 +206,20 @@ def test_timeout_and_cancel(tmp_path_factory: pytest.TempPathFactory) -> None:
     out = wait_done(lab, slow["run_id"])
     assert out["status"] == "timeout"
     assert wait_done(lab, cancel["run_id"])["status"] == "cancelled"
+
+
+def test_a_resampled_replication_uses_new_folds(shared: dict) -> None:
+    lab: Lab = shared["lab"]
+    orig = lab._run(shared["runs"]["linear"]["run_id"])
+    rep = lab.reproduce_run(orig["id"], resample_seed=11)
+    out = wait_done(lab, rep["run_id"])
+    assert out["status"] == "succeeded", out
+    assert out["replication"]["resampled"]
+    new = lab._run(rep["run_id"])
+    assert new["provenance"]["splits_hash"] != orig["provenance"]["splits_hash"]
+    metric = lab._study(orig["study_id"])["metric"]
+    # A deterministic model on new folds gives new fold scores (same folds would reproduce them).
+    assert new["fold_scores"][metric] != orig["fold_scores"][metric]
+    assert lab.diagnose(rep["run_id"], "folds")["fold_scores"]
+    with pytest.raises(IntegrityError, match="different CV splits"):
+        lab.compare_runs(rep["run_id"], orig["id"])

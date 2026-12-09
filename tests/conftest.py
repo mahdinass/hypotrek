@@ -46,14 +46,20 @@ def wait_done(lab: Lab, run_id: str, timeout: float = 600) -> dict:
     raise AssertionError(f"{run_id} did not finish within {timeout}s")
 
 
-def fake_success(lab: Lab, run_id: str, scores: list[float], metric: str = "accuracy") -> None:
+def fake_success(
+    lab: Lab, run_id: str, scores: list[float], metric: str = "accuracy", splits_hash: str | None = None
+) -> None:
     """Mark a run succeeded with given fold scores (no worker), as a finished run would look."""
     r = lab._run(run_id)
     ds = lab._dataset(lab._study(r["study_id"])["dataset_id"])
     n = ds["split"]["n_splits"]
     fold = (scores * n)[:n]
     mean = sum(fold) / n
-    prov = {"dataset_id": ds["id"], "splits_hash": ds["splits_hash"], "dev_hash": ds["dev_hash"]}
+    prov = {
+        "dataset_id": ds["id"],
+        "splits_hash": splits_hash or ds["splits_hash"],
+        "dev_hash": ds["dev_hash"],
+    }
     with lab.ledger.tx() as con:
         lab.ledger.update(
             con,
