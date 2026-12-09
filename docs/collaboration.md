@@ -72,7 +72,7 @@ on this page is needed for it.
 Install the extra and make sure the agent CLIs are signed in:
 
 ```bash
-uv tool install "hypotrek[a2a] @ git+https://github.com/mahdinass/hypotrek"
+uv tool install "hypotrek[a2a] @ git+https://github.com/mahdinass/hypotrek@v0.3.0"
 ```
 
 Register a dataset (`hypotrek` CLI or any MCP agent), then start a collaboration. The coordinator
@@ -174,6 +174,9 @@ stops the agent's process tree.
 
 - The coordinator is one process on one machine; endpoints are local. Remote agents are possible
   in principle (A2A is a network protocol) but were not tested.
+- Parallel work by two agents on one study was exercised with real agents in Stage 1 and the
+  Stage 2 pilots (the full protocol); the adaptive protocol runs its agents one after the other.
+  Larger teams have not been tried.
 - The phase protocol is one fixed way of organising a team. Free-form agent-to-agent messaging is
   deliberately not provided.
 - Agents cannot be forced to do good work: governance makes the record honest and the rules

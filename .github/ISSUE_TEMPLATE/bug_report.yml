@@ -1,0 +1,47 @@
+name: Bug report
+description: Something in HypoTrek does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        HypoTrek is maintained on a best-effort basis and feature development is paused, but bug
+        reports are read. Please do not attach private datasets, your lab key (`~/.hypotrek/keys`),
+        agent tokens or `collab/<study>/secrets.json`.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Smallest steps to reproduce
+      description: Commands, tool calls or a script. A `synthetic:` or `sklearn:` dataset is ideal.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `hypotrek --version` and `hypotrek doctor`
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client and version
+      placeholder: e.g. Claude Code 2.x, Codex CLI, scripted example, other
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installation or setup
+        - MCP tools and single-agent studies
+        - Collaborative studies (A2A, governance)
+        - Evidence, ledger or reports
+        - Sandbox, Docker or GPU
+        - Documentation
+        - Other

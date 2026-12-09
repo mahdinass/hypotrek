@@ -70,11 +70,24 @@ description that tells an agent when to use the tool. Then regenerate the refere
 uv run python scripts/generate_tool_docs.py
 ```
 
-## Roadmap (not yet implemented)
+## Future directions (not implemented)
 
-- GPU-aware scheduling (one run per GPU) and validated remote GPU execution
+Active feature development is paused after 0.3.0, so this is a list of open directions, not a
+schedule. Contributions in these areas are welcome; please open an issue first.
+
+Research questions:
+
+- A benchmark on which single agents demonstrably fail (for example subtle leakage that only
+  domain reasoning reveals), to find conditions under which governance or a second agent helps.
+  The 0.2.0 and 0.3.0 benchmarks showed ceiling effects and no detectable benefit.
+- Larger benchmarks, able to detect moderate effects, and studies with hundreds of runs.
+
+Engineering:
+
+- GPU-aware scheduling (one run per GPU), multi-GPU and Apple MPS validation
 - Hyperparameter search as a budgeted experiment type (for example via Optuna)
 - Export of runs and reports to MLflow
 - Text, image, and time-series forecasting workflows
 - Reusable-holdout mechanisms (Thresholdout) as an option
+- Collaborative studies with remote agents, and signed A2A Agent Cards
 - A read-only web view of a lab's studies

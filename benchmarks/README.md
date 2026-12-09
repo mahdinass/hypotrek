@@ -1,0 +1,20 @@
+# Benchmarks
+
+Recorded evaluations of HypoTrek with real agents and real hardware. Each folder holds its
+protocol, the harness that ran it, and the results, including negative findings. These are
+historical records: protocols and results are not edited after the fact (corrections are added as
+errata), and rerunning them needs signed-in agent CLIs and, for the GPU check, a rented GPU. None
+of this runs in CI.
+
+| Benchmark | Version | What it asks | Result | Files |
+|---|---|---|---|---|
+| Agent benchmark | 0.2.0 | Does one agent do better research with HypoTrek than with an ordinary Python environment? 36 sessions, Claude Code and Codex, 3 tasks × 3 seeds | No detectable difference in external regret (pooled −0.17, 95% CI [−0.84, 0.43]); about 2× output tokens for Claude Code | [README](agent_benchmark/README.md), [protocol](agent_benchmark/PROTOCOL.md), [results](agent_benchmark/results/summary.md) |
+| GPU validation | 0.2.0 | Does PyTorch training work end to end on a GPU, reproducibly? | Passed on one NVIDIA RTX 2000 Ada after one bug was found and fixed; about $0.04 spent | [results](gpu_validation/RESULTS.md) |
+| Collaboration, Stage 1 | 0.3.0 | Does a real Claude Code + Codex study over A2A work end to end? | Yes, after it exposed a protocol gap that was fixed; a demonstration, not a comparison | [record](collab_benchmark/results/stage1/README.md) |
+| Collaboration, Stage 2 | 0.3.0 | Pilots of the 2 × 2 design | Ceiling effect, and the original team protocol cost 2 to 7× one agent; protocol, replication and tasks redesigned before Stage 3 | [pilot](collab_benchmark/results/stage2-pilot.md), [engineering pilot](collab_benchmark/results/stage3-engineering-pilot.md) |
+| Collaboration, Stage 3 | 0.3.0 | Pre-registered 2 × 2: one agent or a team of two, with or without HypoTrek. 32 cells, 107 agent sessions | No arm detectably better on any outcome; teams used about 5× the agent sessions; replication contradicted 6 of 24 verdicts | [protocol](collab_benchmark/PROTOCOL.md), [results](collab_benchmark/results/stage3.md), [tables](collab_benchmark/results/stage3/summary.md) |
+
+Raw agent transcripts are not published, because they can contain machine-specific paths and
+account details. The labs that produced the runs stayed on the machine that ran them; run ids in
+the records are for traceability. See [docs/validation.md](../docs/validation.md) for the
+combined interpretation.

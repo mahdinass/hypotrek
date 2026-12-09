@@ -3,9 +3,11 @@
 ## 1. Install HypoTrek
 
 ```bash
-uv tool install git+https://github.com/mahdinass/hypotrek
+uv tool install "git+https://github.com/mahdinass/hypotrek@v0.3.0"
 hypotrek doctor
 ```
+
+HypoTrek is not published on PyPI; this installs the `v0.3.0` release tag from GitHub.
 
 `uv tool install` puts the `hypotrek` command on your `PATH`. If you installed into a virtual
 environment instead, use the full path to that environment's `hypotrek` executable below.
@@ -39,7 +41,7 @@ claude mcp add hypotrek -- hypotrek serve --lab /absolute/path/to/lab
 }
 ```
 
-Check the connection inside Claude Code with `/mcp`. You should see `hypotrek` with 23 tools.
+Check the connection inside Claude Code with `/mcp`. You should see `hypotrek` with 35 tools.
 
 ## 3. Start a study
 

@@ -21,21 +21,34 @@ components and the reasoning behind the main design decisions.
 
 ```
 src/hypotrek/
-  server.py       MCP tools, prompt, resource (thin layer over Lab)
-  protocol.py     research protocol text served to agents
-  cli.py          hypotrek serve | init | status | report | verify | doctor | setup
-  lab.py          Lab: the provider-neutral research API and all integrity rules
-  ledger.py       SQLite schema, signed hash-chained event log, verification
-  security.py     lab keys, HMAC signing, Fernet holdout vault, sandbox environment
-  datasets.py     loading, task inference, holdout split, frozen CV folds, profiling, leakage scan
-  synthetic.py    benchmark datasets with known ground truth
-  models.py       model catalog and leakage-safe preprocessing pipelines
-  worker.py       trusted, detached experiment worker (scoring, signing, provenance)
-  sandbox.py      untrusted execution of model code (fit/predict only)
-  metrics.py      metrics computed from predictions (NumPy; tested against scikit-learn)
-  stats.py        corrected paired t-test, verdict rule, Holm correction
-  diagnostics.py  error analysis on out-of-fold predictions
-  report.py       Markdown study reports rendered from the ledger
+  server.py         MCP tools, prompt, resource (thin layer over Lab)
+  protocol.py       research protocol text served to agents
+  cli.py            hypotrek serve | init | status | report | verify | doctor | setup
+                    | evidence | agents | collab | a2a
+  lab.py            Lab: the provider-neutral research API and all integrity rules
+  ledger.py         SQLite schema, signed hash-chained event log, verification, migrations
+  security.py       lab keys, HMAC signing, Fernet holdout vault, sandbox environment
+  governance.py     agent identities, capabilities, gates of managed studies, replication plans
+  coordination.py   task board, study briefs, overlap signals between agents
+  evidence.py       Ed25519-signed evidence bundles and their offline verification
+  audit.py          static audit of model code; claims audit and selection-bias estimate
+  datasets.py       loading, task inference, holdout split, frozen CV folds, profiling, leakage scan
+  synthetic.py      benchmark datasets with known ground truth
+  models.py         model catalog and leakage-safe preprocessing pipelines
+  torch_models.py   PyTorch estimators with a scikit-learn interface (CPU or GPU)
+  worker.py         trusted, detached experiment worker (scoring, signing, provenance)
+  sandbox.py        untrusted execution of model code (fit/predict only), process or Docker
+  limits.py         memory accounting over the sandbox's process tree
+  metrics.py        metrics computed from predictions (NumPy; tested against scikit-learn)
+  stats.py          corrected paired t-test, verdict rule, Holm correction
+  diagnostics.py    error analysis on out-of-fold predictions
+  report.py         Markdown study reports rendered from the ledger
+  collab/           optional multi-agent collaboration (extra `a2a`):
+    orchestrator.py   deterministic coordinator and its phase protocols
+    a2a_server.py     A2A 1.0 endpoint for one agent (loopback, bearer token)
+    a2a_client.py     the coordinator's A2A client; mirrors tasks on the task board
+    adapters.py       drive Claude Code (`claude -p`) and Codex (`codex exec`) headlessly
+    scripted.py       deterministic stand-in agent used in tests
 ```
 
 ## The research data model
@@ -117,15 +130,27 @@ datasets/<id>/       dev.parquet, cv_splits.npz
 vault/<id>.holdout.enc
 runs/<id>/           predictions.npz, worker.log, sandbox.log
 code/<sha256>.py     content-addressed agent model code
+models/<id>/         exported final models
 reports/<study>.md
+collab/<study>/      coordinator state and issued agent tokens (collaborative studies only)
 ```
 
 The lab key lives outside the lab directory, in `~/.hypotrek/keys/` (or `$HYPOTREK_HOME/keys/`).
 
 Several MCP server processes can open the same lab at once (for example Claude Code and Codex in the
-same project). SQLite WAL mode with short `BEGIN IMMEDIATE` transactions serializes writes; the
-concurrency limit is enforced inside a transaction, so it holds across processes. Each record stores
-the actor that created it, taken from `--actor` or the MCP client's name.
+same project). SQLite WAL mode with short `BEGIN IMMEDIATE` transactions serializes writes. Since
+0.3.0, every admission decision (idempotency, duplicate detection, hypothesis state, governance and
+budget checks) is made in the same transaction as the insert it protects, and hypothesis
+conclusions are compare-and-set updates, so the limits hold across threads and processes. Each
+record stores the actor that created it: the registered agent name when the server presents an
+agent token (`HYPOTREK_AGENT_TOKEN`), otherwise `--actor` or the MCP client's name.
+
+A study is `open` by default, and identities are attribution only. A `managed` study additionally
+requires an authenticated agent with the right capability for every state change, independent
+review before confirmatory runs, and an approved freeze before the single holdout evaluation.
+Collaborative studies use managed governance, a deterministic coordinator, and A2A as the transport
+between the coordinator and the agents; see [collaboration](collaboration.md) and the
+[0.3 design record](design/v0.3-design.md).
 
 ## Decisions and alternatives considered
 
@@ -140,7 +165,14 @@ the actor that created it, taken from `--actor` or the MCP client's name.
   hypothesis-driven investigation. A search tool could be added as one experiment type, with its own
   budget, without changing the integrity model.
 - **Containers for isolation?** Stronger, but a heavy install requirement on every platform. The
-  subprocess sandbox protects against accidents and enforces the label boundary; container execution
-  is a planned optional backend (see [scientific integrity](scientific-integrity.md)).
+  subprocess sandbox is the default: it protects against accidents and enforces the label boundary.
+  A Docker backend (no network, read-only filesystem, resource limits) is available as an option
+  since 0.2.0 and tested on Linux (see [scientific integrity](scientific-integrity.md)).
 - **Reusable holdout (Thresholdout)?** Adds noise to holdout answers to permit more queries. A strict
   small budget is simpler to explain and audit; Thresholdout is a possible future option.
+- **An LLM as the coordinator of collaborative studies?** It would add a model session per decision,
+  and nothing in the 0.2.0 evidence suggested that planning was the bottleneck. The coordinator is
+  deterministic software; agents only do the work that needs judgement.
+- **MCP or A2A?** Both, for different jobs. MCP connects an agent to the lab's tools. A2A connects a
+  coordinator to separate agent processes and tracks each delegated task's lifecycle. Single-agent
+  use needs only MCP.

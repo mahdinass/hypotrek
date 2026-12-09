@@ -6,9 +6,11 @@ Codex (CLI and IDE extension) supports stdio MCP servers configured in `config.t
 ## 1. Install HypoTrek
 
 ```bash
-uv tool install git+https://github.com/mahdinass/hypotrek
+uv tool install "git+https://github.com/mahdinass/hypotrek@v0.3.0"
 hypotrek doctor
 ```
+
+HypoTrek is not published on PyPI; this installs the `v0.3.0` release tag from GitHub.
 
 ## 2. Register the MCP server
 

@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+No code changes. Documentation and repository presentation were revised after 0.3.0, when active
+feature development was paused:
+
+### Documentation
+
+- The README describes v0.3.0, separates functional verification from comparative evidence, and
+  has a Mermaid architecture diagram and a quick start that needs no API keys or GPU.
+- Installation instructions pin the `v0.3.0` tag, since HypoTrek is not published on PyPI.
+- The validation record states more precisely what concurrent multi-agent work has been run, and
+  gives the current test count. Architecture, integration guides, roadmap, contributing and
+  security documents were brought up to date.
+- Added `CITATION.cff`, issue templates and a benchmark index. The benchmark protocols and results
+  are unchanged.
+
 ## [0.3.0] - 2026-12-09
 
 This release lets several independent agents work on one study under managed governance, and

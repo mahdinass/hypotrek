@@ -91,6 +91,11 @@ actively trying to get around them. The difference matters, so here it is in one
 | Process sandbox (default) | Safeguard | Credentials in environment variables reaching experiment code; runaway time and memory | Experiment code reading your files or using the network |
 | Docker sandbox (optional) | Boundary (container isolation) | Experiment code reaching the network, writing outside its run directory, or seeing your files | Container escapes; an agent with a host shell |
 
+Collaborative studies add agent identities, capabilities and A2A bearer tokens. Their boundaries
+(authorization between cooperating processes, not protection against an agent with a shell running
+as your user) are described in [collaboration](collaboration.md#security-boundaries) and in
+section 7 of the [0.3 design record](design/v0.3-design.md#7-security-boundaries-what-actually-holds).
+
 Use the Docker backend (`"sandbox_backend": "docker"` in the lab's `lab.json` settings, after
 building `docker/Dockerfile`) when experiment code comes from an agent you do not fully trust, and run
 the agent itself without shell access, or in a container that mounts the lab but not the key

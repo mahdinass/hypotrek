@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use HypoTrek or its benchmark results, please cite the software as below."
+title: "HypoTrek: an MCP research lab for reproducible, agent-driven machine learning experiments"
+type: software
+authors:
+  - given-names: Mahdi
+    alias: mahdinass
+version: 0.3.0
+date-released: "2026-12-09"
+license: Apache-2.0
+repository-code: "https://github.com/mahdinass/hypotrek"
+url: "https://github.com/mahdinass/hypotrek"
+abstract: >-
+  HypoTrek is a local Model Context Protocol (MCP) server that gives AI coding agents such as
+  Claude Code and Codex a laboratory for tabular machine learning research. Experiments run in a
+  sandbox that never sees evaluation labels, metrics are computed by the lab, hypotheses are
+  pre-registered and concluded with a corrected paired test, the holdout is sealed and budgeted,
+  and every action is recorded in a signed, hash-chained ledger that can be exported as a
+  verifiable evidence bundle. Version 0.3.0 adds optional multi-agent collaboration over the
+  Agent2Agent (A2A) protocol under managed scientific governance. Two pre-registered benchmarks
+  (36 sessions in 0.2.0; 32 cells and 107 agent sessions in 0.3.0) found no detectable difference
+  in model quality with or without HypoTrek, or between one agent and a team of two.
+keywords:
+  - model context protocol
+  - agent2agent
+  - agentic AI
+  - autonomous machine learning research
+  - multi-agent systems
+  - scientific reproducibility
+  - pre-registration
+  - machine learning

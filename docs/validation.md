@@ -2,7 +2,20 @@
 
 This page records what has been demonstrated with real executions, and what has not. The 0.3.0
 collaboration study comes first, then the 0.2.0 controlled benchmark and GPU validation, then the
-0.1.0 record. Every number below comes from a run that HypoTrek executed and scored; none was typed in by an
+0.1.0 record.
+
+Two kinds of evidence are kept apart on this page:
+
+- **Comparative evidence** asks whether HypoTrek makes agents do better research than an ordinary
+  environment. Two pre-registered benchmarks (0.2.0 and 0.3.0) found **no detectable difference**
+  in model quality, and the HypoTrek arms often used more tokens. A practical advantage has not
+  been shown.
+- **Functional verification** asks whether a capability works as specified when exercised for
+  real: agents connecting over MCP, A2A delegation, governance rules, replication checks, GPU
+  execution, evidence verification. These checks passed, except where a bug was found and fixed,
+  as noted.
+
+Every number below comes from a run that HypoTrek executed and scored; none was typed in by an
 agent. The labs themselves stayed on the machine that ran them, so the run ids are for traceability
 of this record rather than something you can open.
 
@@ -115,15 +128,21 @@ regression test. Details are in
 
 ## Automated tests
 
-`uv run pytest` runs 62 tests (about 2.5 minutes on a 16-thread Windows laptop), including real sandbox
-subprocesses, a full workflow over MCP, the stdio entry point, timeouts and cancellation, exact
-reproduction, and the checks that sandboxed code never sees evaluation labels or environment secrets.
-CI runs them on Linux, macOS, and Windows with Python 3.10 and 3.13.
+The suite has 118 tests as of 0.3.0. `uv run pytest` runs 109 of them in about two minutes in a
+Linux container; the 6 PyTorch tests run when `torch` is installed, the 2 Docker sandbox
+tests with `HYPOTREK_TEST_DOCKER=1`, and one migration test is skipped on old SQLite versions. They
+include real sandbox subprocesses, a full workflow over MCP, the stdio entry point, timeouts and
+cancellation, exact reproduction, the checks that sandboxed code never sees evaluation labels or
+environment secrets, deterministic race tests for budgets and state changes
+(`tests/test_concurrency.py`), and A2A endpoints and the coordinator exchanging real protocol
+messages (`tests/test_collab.py`). CI runs the core suite on Linux, macOS and Windows with Python
+3.10 and 3.13, and the PyTorch, Docker and A2A tests in separate jobs.
 
 ## Scripted study (no LLM)
 
 [`examples/scripted_study.py`](../examples/scripted_study.py) drives the protocol over stdio on
-`synthetic:churn`. A run from a fresh clone (`uv sync`, then the script) took about 90 seconds:
+`synthetic:churn`. A run from a fresh clone (`uv sync`, then the script) took about 90 seconds on
+a Windows laptop and about 30 seconds on Linux, with the same results:
 
 | Step | Result |
 |---|---|
@@ -190,14 +209,24 @@ before the blind studies above, and those earlier sessions are not used as evide
 
 Install into a fresh virtual environment, `hypotrek doctor`, `hypotrek setup claude|codex`,
 `claude mcp add hypotrek -- hypotrek serve` (server reported connected), OpenML loading
-(`openml:31`), the optional XGBoost and LightGBM models, and the streamable HTTP transport.
+(`openml:31`), the optional XGBoost and LightGBM models, and the streamable HTTP transport. For
+0.3.0, installing the `v0.3.0` tag with `uv tool install`, `hypotrek doctor`, the scripted study,
+`hypotrek verify`, and `hypotrek evidence export` followed by `hypotrek evidence verify` were
+rechecked on Linux.
 
 ## Not yet demonstrated
 
 - GPU use beyond one NVIDIA GPU type, multi-GPU training, and Apple MPS.
-- A benchmark large enough to detect moderate effects (the one above has 18 pairs).
+- A benchmark large enough to detect moderate effects (the 0.2.0 benchmark has 18 pairs, the 0.3.0
+  benchmark 8 units).
 - Datasets much larger than memory, and long studies with hundreds of runs.
-- Two agents working on the same study at the same time (the ledger supports concurrent writers and
-  the tests exercise concurrent workers, but no simultaneous two-agent session has been run).
+- Many agents, or agents on different machines, working on one study at the same time. What has
+  been run is narrower: in the Stage 1 study and the Stage 2 pilots, two agent sessions (each an
+  independent headless CLI process with its own lab identity) explored and then reviewed the same
+  managed study in parallel (the coordinator dispatched their A2A tasks at the same time). The
+  races that concurrency could cause are covered by deterministic tests. The adaptive protocol used in Stage
+  3 runs the lead and the critic one after the other.
+- A task on which single agents demonstrably fail, so that the value of a team or of governance
+  could show itself (see Stage 3's interpretation).
 - Interactive use of the `research_session` prompt inside the Claude Code and Codex user interfaces
   (the prompt is served and tested over MCP; the sessions above were headless).

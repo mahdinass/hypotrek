@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "hypotrek"
 version = "0.3.0"
-description = "An MCP research lab that lets AI coding agents run hypothesis-driven, reproducible machine learning research."
+description = "A local MCP research lab in which AI coding agents run hypothesis-driven, auditable machine learning experiments."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "The HypoTrek Authors" }]
-keywords = ["mcp", "machine-learning", "autonomous-research", "agents", "experiment-tracking", "reproducibility"]
+keywords = ["mcp", "a2a", "agentic-ai", "multi-agent-systems", "machine-learning", "autonomous-research", "reproducibility", "experiment-tracking"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
@@ -53,6 +53,8 @@ hypotrek = "hypotrek.cli:main"
 Homepage = "https://github.com/mahdinass/hypotrek"
 Documentation = "https://github.com/mahdinass/hypotrek/tree/main/docs"
 Issues = "https://github.com/mahdinass/hypotrek/issues"
+Changelog = "https://github.com/mahdinass/hypotrek/blob/main/CHANGELOG.md"
+Releases = "https://github.com/mahdinass/hypotrek/releases"
 
 [dependency-groups]
 dev = [

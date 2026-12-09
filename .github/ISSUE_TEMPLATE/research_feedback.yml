@@ -1,0 +1,28 @@
+name: Research feedback
+description: Comments on the benchmarks, the statistics, the validity claims, or ideas for studies.
+labels: [research]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Critical feedback is welcome, including on negative results and on how they are reported.
+        The protocols and results under `benchmarks/` are historical records and are not edited
+        after the fact; corrections are added as errata.
+  - type: dropdown
+    id: topic
+    attributes:
+      label: Topic
+      options:
+        - Benchmark design or analysis (0.2.0 agent benchmark)
+        - Benchmark design or analysis (0.3.0 collaboration benchmark)
+        - Statistics, verdict rules or audits
+        - Integrity guarantees or threat model
+        - A task or setting where HypoTrek should make a difference
+        - Other
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Feedback
+      description: Please link the document, file or result you are referring to.
+    validations:
+      required: true
