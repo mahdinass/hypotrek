@@ -220,6 +220,10 @@ catching the reasoning-only leak in every unit. Smaller effects can exist and no
   paid API is used. The expected total is about 16 single-agent sessions plus 16 team cells of 5
   to 9 sessions: about 110, at most about 160 with every escalation, plus reruns. If the projected
   total passes 190 sessions, the run stops for a decision.
+- The two model blocks run at the same time (different subscriptions; the machine has 16 cores
+  and each cell is limited to 4 threads). Within a block the units run one after another in this
+  order: `loan_default_v3` 3101, `patient_response_v3` 3201, `loan_default_v3` 3102,
+  `patient_response_v3` 3202.
 - Isolation as in v0.2.0: each cell has its own working directory or lab; the agents never see the
   external test set, the generators or this repository.
 
@@ -228,7 +232,8 @@ catching the reasoning-only leak in every unit. Smaller effects can exist and no
 Before the freeze, both team arms ran once per model on the dropped `building_energy` task
 (instance 999, used only by pilots), to check the harness, the adaptive protocol and persistent
 sessions end to end. Its results are reported in `results/stage3-engineering-pilot.md` and are
-not part of the Stage 3 analysis.
+not part of the Stage 3 analysis. All four cells completed; one harness bug (a revision round
+triggered by the phrase "Alternative claim: none") was found and fixed before the freeze.
 
 ## Known limitations
 
@@ -246,7 +251,11 @@ not part of the Stage 3 analysis.
 
 ## Freeze
 
-(The commit that freezes this protocol is recorded here when it is made.)
+This protocol, `analyze.py`, `run_block.py`, `run_team.py`, `team_prompts.py`, `endpoint.py`, the
+task generators (`../agent_benchmark/tasks.py`, `common.py`), the scorer (`score.py`) and the
+HypoTrek source were frozen by the commit titled "Freeze the Stage 3 protocol", made before any
+Stage 3 (`main-`) session ran. `git log` gives its hash; any later change to these files is a
+deviation and is listed below.
 
 ## Deviations
 
