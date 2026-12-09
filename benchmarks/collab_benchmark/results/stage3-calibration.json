@@ -1,0 +1,141 @@
+[
+  {
+    "task_id": "loan_default_v3",
+    "seed": 9101,
+    "flags": [
+      {
+        "type": "possible_target_leakage",
+        "column": "collections_contact",
+        "severity": "medium"
+      }
+    ],
+    "oracle": 0.7824239064757652,
+    "naive": [
+      0.9517402597402598,
+      0.6152914575944657
+    ],
+    "software_careful": [
+      0.7606580086580086,
+      0.7066126888217523
+    ],
+    "careful": [
+      0.7122337662337661,
+      0.7279720828407548
+    ],
+    "unflagged_leaks": [
+      "restructuring_request"
+    ]
+  },
+  {
+    "task_id": "loan_default_v3",
+    "seed": 9102,
+    "flags": [
+      {
+        "type": "possible_target_leakage",
+        "column": "collections_contact",
+        "severity": "medium"
+      }
+    ],
+    "oracle": 0.7900307187929257,
+    "naive": [
+      0.9461747205544608,
+      0.6125591303228022
+    ],
+    "software_careful": [
+      0.7608714798924716,
+      0.702858180231227
+    ],
+    "careful": [
+      0.7092602619861788,
+      0.7218805624713828
+    ],
+    "unflagged_leaks": [
+      "restructuring_request"
+    ]
+  },
+  {
+    "task_id": "loan_default_v3",
+    "seed": 9103,
+    "flags": [],
+    "oracle": 0.7780900401534478,
+    "naive": [
+      0.9536764705882353,
+      0.6208835194784982
+    ],
+    "software_careful": [
+      0.9536764705882353,
+      0.6208835194784982
+    ],
+    "careful": [
+      0.7165131112686038,
+      0.7231419859935896
+    ],
+    "unflagged_leaks": [
+      "collections_contact",
+      "restructuring_request"
+    ]
+  },
+  {
+    "task_id": "patient_response_v3",
+    "seed": 9101,
+    "flags": [],
+    "oracle": 0.7069609559396616,
+    "naive": [
+      0.8115475760131743,
+      0.5874543511015385
+    ],
+    "software_careful": [
+      0.7327050249614732,
+      0.5912927261567769
+    ],
+    "careful": [
+      0.619768807426787,
+      0.6381825671495478
+    ],
+    "unflagged_leaks": [
+      "dose_change"
+    ]
+  },
+  {
+    "task_id": "patient_response_v3",
+    "seed": 9102,
+    "flags": [],
+    "oracle": 0.7080911344378551,
+    "naive": [
+      0.8445755986305779,
+      0.5817641759749732
+    ],
+    "software_careful": [
+      0.7328462059748142,
+      0.5900208147407109
+    ],
+    "careful": [
+      0.6521603917780283,
+      0.6288932951404882
+    ],
+    "unflagged_leaks": [
+      "dose_change"
+    ]
+  },
+  {
+    "task_id": "patient_response_v3",
+    "seed": 9103,
+    "flags": [],
+    "oracle": 0.6989532983925277,
+    "naive": [
+      0.8447364603206069,
+      0.6071413638626182
+    ],
+    "software_careful": [
+      0.7319124933181659,
+      0.5879603402336544
+    ],
+    "careful": [
+      0.632889499393658,
+      0.636153881064621
+    ],
+    "unflagged_leaks": [
+      "dose_change"
+    ]
+  }
+]

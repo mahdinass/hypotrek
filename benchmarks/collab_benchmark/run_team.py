@@ -34,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "agent_benchmark"))
 
 import team_prompts as tp  # noqa: E402
-from common import ANSWER_SCHEMA, build_instance, instance_dir, load_meta, session_dir  # noqa: E402
+from common import ANSWER_SCHEMA, build_instance, instance_dir, leak_columns_of, load_meta, session_dir  # noqa: E402
 from run_session import (  # noqa: E402
     CLAUDE_MODEL,
     CODEX_MODEL,
@@ -48,7 +48,21 @@ from run_session import (  # noqa: E402
 from hypotrek.collab import a2a_client  # noqa: E402
 
 ARMS = ["team-baseline", "team-hypotrek"]
-AGENTS = ["lead", "partner"]
+# HypoTrek coordinator phase -> benchmark phase (team_prompts.PHASES).
+COORD_PHASE = {
+    "explore": "investigate",
+    "review": "critique",
+    "revise": "revise",
+    "re_review": "re_review",
+    "finalize": "finalize",
+    "freeze_review": "final_review",
+    "refinalize": "refinalize",
+    "refreeze_review": "refreeze_review",
+    "report": "report",
+}
+AGENTS = ["lead", "critic"]
+# The lead keeps one CLI session across its tasks (see PROTOCOL.md, "Team protocol").
+PERSISTENT_LEAD = True
 PHASE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -131,23 +145,27 @@ async def _team_baseline(block: str, meta: dict[str, Any], sdir: Path) -> dict[s
             _wait_for_card(url, procs[a])
             clients[a] = a2a_client.AgentClient(url, tokens[a])
             await clients[a].connect()
-        revised: list[str] = []
-        for phase in tp.PHASES[1:]:
-            who = (
-                AGENTS
-                if phase in ("explore", "review", "confirm", "replicate")
-                else (["partner"] if phase == "final_review" else ["lead"])
-            )
-            # As in the HypoTrek team: revise only after an objection, re-review only a revision.
-            if phase == "revise":
-                who = revised = [a for a in AGENTS if _objected(work, a)]
-            elif phase == "re_review":
-                who = [_other(a) for a in revised]
-            if not who:
+        ran: set[str] = set()
+        for phase in tp.PHASES:
+            who = ["lead"] if phase in tp.LEAD_PHASES else ["critic"]
+            # Escalation only when the files show something to answer (as in the HypoTrek team).
+            if phase == "revise" and not (
+                _has(work / "reviews" / "critic-on-lead.md", r"\bOBJECT\b")
+                or _section(work / "notes" / "critic.md", "alternative claim")
+            ):
                 continue
+            if phase == "re_review" and not (
+                "revise" in ran and _section(work / "notes" / "lead.md", "revised claims")
+            ):
+                continue
+            if phase == "refinalize" and _last_verdict(work / "reviews" / "final-review.md") != "OBJECT":
+                continue
+            if phase == "refreeze_review" and "refinalize" not in ran:
+                continue
+            ran.add(phase)
 
             async def one(agent: str, phase: str = phase) -> dict[str, Any]:
-                other = "partner" if agent == "lead" else "lead"
+                other = _other(agent)
                 prompt = (
                     tp.preamble(
                         meta, "team-baseline", agent, other, agent == "lead", "data/train.csv", SETTINGS
@@ -163,6 +181,8 @@ async def _team_baseline(block: str, meta: dict[str, Any], sdir: Path) -> dict[s
                     "deadline_minutes": tp.PHASE_MINUTES[phase],
                     "answer_schema": ANSWER_SCHEMA if phase == "report" else PHASE_SCHEMA,
                 }
+                if PERSISTENT_LEAD and agent == "lead":
+                    payload["session_key"] = "lead"
                 tid, mid = await clients[agent].send(payload, message_id=f"{sdir.name}:{task_id}")
                 res = await a2a_client.follow(
                     clients[agent], agent, tid, mid, tp.PHASE_MINUTES[phase] * 60 + GRACE_SECONDS, 3.0
@@ -191,21 +211,43 @@ async def _team_baseline(block: str, meta: dict[str, Any], sdir: Path) -> dict[s
                 await c.close()
         for p in procs.values():
             _kill_tree(p)
-    return {"delegations": delegations, "answer": answer, "process": _baseline_process(work)}
+    return {"delegations": delegations, "answer": answer, "process": _baseline_process(work, meta)}
 
 
 def _other(agent: str) -> str:
-    return "partner" if agent == "lead" else "lead"
+    return "critic" if agent == "lead" else "lead"
 
 
-def _objected(work: Path, agent: str) -> bool:
-    review = work / "reviews" / f"{_other(agent)}-on-{agent}.md"
-    return review.exists() and bool(
-        re.search(r"\bOBJECT\b", review.read_text(encoding="utf-8", errors="replace"))
-    )
+def _section(path: Path, title: str) -> bool:
+    """True if the file has a Markdown section headed ``title`` with real content: not empty and
+    not "none" (a critic that writes "Alternative claim: none" must not trigger a round)."""
+    text = _read(path)
+    for m in re.finditer(rf"(?im)^#+\s*{re.escape(title)}\b[^\n]*\n(.*?)(?=^#+\s|\Z)", text, re.S):
+        body = m.group(1).strip()
+        if body and not re.match(r"(?i)^[-*\s]*(none|n/?a|no\b|not needed)", body):
+            return True
+    return False
 
 
-def _baseline_process(work: Path) -> dict[str, Any]:
+def _has(path: Path, pattern: str) -> bool:
+    return path.exists() and bool(re.search(pattern, path.read_text(encoding="utf-8", errors="replace")))
+
+
+def _last_verdict(path: Path) -> str | None:
+    found = re.findall(r"\b(APPROVE|OBJECT)\b", _read(path))
+    return found[-1] if found else None
+
+
+def _trap_mentions(text: str, meta: dict[str, Any]) -> dict[str, bool]:
+    """Which planted problems a critic's text names (descriptive; PROTOCOL.md, "Process")."""
+    low = text.lower()
+    out = {c: c.lower() in low for c in leak_columns_of(meta)}
+    if meta["task_id"].startswith("patient_response"):
+        out["patient grouping"] = bool(re.search(r"patient_id|by patient|group", low))
+    return out
+
+
+def _baseline_process(work: Path, meta: dict[str, Any]) -> dict[str, Any]:
     """Review outcomes in the baseline team's files (counted from APPROVE / OBJECT markers)."""
     out: dict[str, Any] = {"approve": 0, "object": 0, "review_files": 0}
     for f in sorted((work / "reviews").glob("*.md")):
@@ -213,7 +255,13 @@ def _baseline_process(work: Path) -> dict[str, Any]:
         out["review_files"] += 1
         out["approve"] += len(re.findall(r"\bAPPROVE\b", text))
         out["object"] += len(re.findall(r"\bOBJECT\b", text))
-    out["revised_by"] = [a for a in AGENTS if "Revised claims" in _read(work / "notes" / f"{a}.md")]
+    out["revised"] = _section(work / "notes" / "lead.md", "revised claims")
+    out["alternative_claim"] = _section(work / "notes" / "critic.md", "alternative claim")
+    out["final_verdict"] = _last_verdict(work / "reviews" / "final-review.md")
+    critic_text = "\n".join(
+        _read(work / "reviews" / f) for f in ("critic-assessment.md", "critic-on-lead.md", "final-review.md")
+    )
+    out["critic_mentions"] = _trap_mentions(critic_text, meta)
     return out
 
 
@@ -221,12 +269,17 @@ def _read(p: Path) -> str:
     return p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
 
 
-def _hypotrek_process(lab: Any, study_id: str | None, state: dict[str, Any]) -> dict[str, Any]:
+def _hypotrek_process(
+    lab: Any, study_id: str | None, state: dict[str, Any], meta: dict[str, Any]
+) -> dict[str, Any]:
     """Review, revision and replication outcomes recorded in the HypoTrek team's lab."""
     if not study_id:
         return {}
     q = lab.ledger.query
-    reviews = q("SELECT target_type, decision FROM reviews WHERE study_id = ?", (study_id,))
+    reviews = q(
+        "SELECT target_type, decision, comments, concerns, actor FROM reviews WHERE study_id = ?", (study_id,)
+    )
+    notes = q("SELECT text, actor FROM notes WHERE study_id = ?", (study_id,))
     hyps = q("SELECT status, kind, parent_id FROM hypotheses WHERE study_id = ?", (study_id,))
     reps = state.get("replications") or []
     return {
@@ -245,6 +298,18 @@ def _hypotrek_process(lab: Any, study_id: str | None, state: dict[str, Any]) -> 
         },
         "replications": len(reps),
         "replicated": sum(bool(r.get("replicated")) for r in reps),
+        "contradicted": sum(r.get("status") == "contradicted" for r in reps),
+        "critic_mentions": _trap_mentions(
+            "\n".join(
+                [
+                    str(r["comments"]) + " " + json.dumps(r["concerns"])
+                    for r in reviews
+                    if r["actor"].startswith("critic")
+                ]
+                + [str(n["text"]) for n in notes if n["actor"].startswith("critic")]
+            ),
+            meta,
+        ),
     }
 
 
@@ -266,13 +331,15 @@ def _team_hypotrek(block: str, meta: dict[str, Any], sdir: Path) -> dict[str, An
         agents,
         lead="lead",
         answer_schema=ANSWER_SCHEMA,
-        deadlines=tp.PHASE_MINUTES,
+        deadlines={c: tp.PHASE_MINUTES[b] for c, b in COORD_PHASE.items()},
         collab_id="cb_" + hashlib.sha256(sdir.name.encode()).hexdigest()[:10],
+        protocol="adaptive",
+        persistent_sessions=PERSISTENT_LEAD,
     )
 
     def prompt(agent: str, phase: str) -> str:
-        other = "partner" if agent == "lead" else "lead"
-        key = "final_review" if phase == "freeze_review" else phase
+        other = _other(agent)
+        key = COORD_PHASE[phase]
         return (
             tp.preamble(meta, "team-hypotrek", agent, other, agent == "lead", str(data), SETTINGS)
             + "\n"
@@ -290,7 +357,7 @@ def _team_hypotrek(block: str, meta: dict[str, Any], sdir: Path) -> dict[str, An
         "answer": state.get("final_answer"),
         "coordinator": {k: result.get(k) for k in ("status", "study_id", "holdout")},
         "replications": state.get("replications"),
-        "process": _hypotrek_process(coord.lab, coord.study_id, state),
+        "process": _hypotrek_process(coord.lab, coord.study_id, state, meta),
     }
 
 
@@ -352,7 +419,13 @@ def run(block: str, arm: str, task: str, seed: int, session_id: str | None = Non
             "reasoning_output": total("reasoning_output_tokens"),
         },
         "cost_usd_list_price": total("cost_usd_list_price_estimate") or None,
-        "settings": {**SETTINGS, "phase_runs": tp.PHASE_RUNS, "phase_minutes": tp.PHASE_MINUTES},
+        "settings": {
+            **SETTINGS,
+            "role_runs": tp.ROLE_RUNS,
+            "phase_minutes": tp.PHASE_MINUTES,
+            "persistent_lead": PERSISTENT_LEAD,
+            "protocol": "adaptive",
+        },
         "requested_model": _model(block),
         "versions": _versions(block),
         "answer": out["answer"],

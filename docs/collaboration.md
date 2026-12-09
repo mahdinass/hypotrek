@@ -93,20 +93,57 @@ Agents you connect yourself can take part in a managed study too: register each 
 `hypotrek agents add <name>` and put the printed token in that agent's MCP server environment as
 `HYPOTREK_AGENT_TOKEN`.
 
-### The phase protocol
+### The adaptive protocol (default)
 
-| phase | who | what |
+A second reasoning agent is brought in only where a judgement is needed that software cannot
+make, and only as often as the evidence calls for. Everything software can do reliably, the
+coordinator does itself.
+
+| step | who | when |
 |---|---|---|
-| explore | every agent | baselines (exploratory runs), then confirmatory hypotheses with plans, not run |
-| review | every agent with others' work waiting | approve or object to each pending hypothesis |
-| confirm | agents with approved hypotheses | run the registered candidate, conclude, record a finding |
-| replicate | every agent | re-run others' concluded candidates with another seed; review their findings |
+| investigate | the lead (primary researcher) | always: setup if needed, exploration, confirmatory hypotheses with plans |
+| critique | the critic | if hypotheses are waiting: approve or object, with a software risk dossier attached |
+| revise, re-review | lead, then critic | only after an objection or an alternative hypothesis |
+| confirm | coordinator (software) | runs each approved candidate exactly as registered and concludes it |
+| replicate | coordinator (software) | runs the checks that could contradict each verdict (see below) |
 | finalize | the lead | freeze one final candidate with a justification |
-| freeze review | another agent | approve or object to the freeze |
-| close | the coordinator | holdout evaluation of the approved freeze, report, evidence bundle |
+| final review | the critic | approve or object to the freeze, with the final dossier |
+| refinalize, last review | lead, then critic | only once, after an objection to the freeze |
+| close | coordinator | holdout evaluation of the approved freeze, report, evidence bundle |
 
-Phases with no work are skipped. Each task has a deadline; at the deadline the coordinator cancels
-it over A2A, and the endpoint stops the agent's process tree.
+With nothing objected to, a collaboration takes five agent sessions. With `persistent_sessions`,
+the lead keeps one CLI session across its tasks (Claude `--resume`, Codex `exec resume`) instead of
+rebuilding its context each time.
+
+The **risk dossier** is deterministic: the dataset's registration warnings, the study audit's
+issues, what each hypothesis commits to (candidate, reference, expected direction, minimum
+effect) and, at the final review, the verdicts, replication results and freezes. It tells the
+critic where to look; it does not judge.
+
+**Replication** is planned per hypothesis (`governance.replication_plan`) and can contradict a
+verdict:
+
+| check | when | what it shows |
+|---|---|---|
+| exact rerun | always available | reproducibility only; it cannot disagree, so it never counts as replication |
+| resample robustness | unless the data have a time order | the candidate and its reference on a fresh cross-validation partition reach the same verdict |
+| seed robustness | when the model depends on its seed | another training seed reaches the same verdict (moot, and not required, if the scores are identical) |
+| independent reimplementation | recommended for code-mode candidates | another agent's implementation agrees |
+
+The first informative attempt by a non-author is the designated one; a later, more favourable
+rerun cannot replace it. A finding whose hypothesis is contradicted is shown as "contradicted by
+replication". Sensitivity analysis, external validation and claim replication remain the
+researchers' work and are recorded as ordinary hypotheses and findings.
+
+### The full protocol
+
+`protocol="full"` keeps the original fixed protocol, in which every agent explores, reviews,
+confirms and replicates in parallel. It was used in the Stage 1 and Stage 2 studies, and the
+Stage 2 pilots found it cost two to seven times the resources of one agent with no visible
+benefit ([results](../benchmarks/collab_benchmark/results/stage2-pilot.md)).
+
+Each task has a deadline; at the deadline the coordinator cancels it over A2A, and the endpoint
+stops the agent's process tree.
 
 ## Security boundaries
 

@@ -52,7 +52,15 @@ def main() -> None:
         )
         logs = sdir / "agents" / args.agent / payload["task_id"]
         out = adapters.run_cli_agent(
-            cfg, payload["prompt"], logs, None, cancel, cwd=sdir / "work", schema=payload.get("answer_schema")
+            cfg,
+            payload["prompt"],
+            logs,
+            None,
+            cancel,
+            cwd=sdir / "work",
+            schema=payload.get("answer_schema"),
+            session_key=payload.get("session_key"),
+            session_root=sdir / "agents" / args.agent / "sessions",
         )
         usage = {
             **out.usage,

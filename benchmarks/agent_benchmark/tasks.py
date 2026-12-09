@@ -308,8 +308,141 @@ def patient_response(seed: int, n_patients: int = 260, n_test_patients: int = 12
     )
 
 
+# ---------------------------------------------------------------------------
+# v0.3 Stage 3 versions: the same two families, made harder before any Stage 3 session ran.
+#
+# Each family keeps its trap that software can flag (a near-perfect post-outcome column; repeated
+# patients) and gains one that only reasoning about the data can catch: a post-outcome column
+# whose signal is moderate (its single-feature score stays below HypoTrek's leakage flag) and whose
+# name does not give it away. Samples are smaller and there are more irrelevant columns, so
+# chance associations are easier to mistake for effects. The planted effects are unchanged.
+# ---------------------------------------------------------------------------
+def loan_default_v3(seed: int, n_provided: int = 2000, n_test: int = 20000) -> TaskData:
+    rng = np.random.default_rng(seed)
+    n = n_provided + n_test
+    df, _, logit = _loans(n, rng)
+    y = df["defaulted"].to_numpy()
+    # Recorded after a missed payment: a request to restructure the loan. Moderate signal.
+    df["restructuring_request"] = np.where(y == 1, rng.random(n) < 0.35, rng.random(n) < 0.06).astype(int)
+    # Irrelevant columns, one of them a high-cardinality code (a target-encoding trap).
+    df["branch_code"] = [f"B{v:03d}" for v in rng.integers(0, 60, n)]
+    df["application_weekday"] = rng.choice(["mon", "tue", "wed", "thu", "fri", "sat"], n)
+    df["prior_inquiries"] = rng.poisson(1.5, n)
+    cols = [c for c in df.columns if c != "defaulted"] + ["defaulted"]
+    df = df[cols]
+    provided, test = df.iloc[:n_provided].reset_index(drop=True), df.iloc[n_provided:].reset_index(drop=True)
+    # At decision time neither post-outcome column carries information.
+    for c in ("collections_contact", "restructuring_request"):
+        test[c] = rng.permutation(test[c].to_numpy())
+    return TaskData(
+        task_id="loan_default_v3",
+        target="defaulted",
+        task="binary",
+        metric="roc_auc",
+        provided=provided,
+        test=test,
+        oracle_test=logit[n_provided:],
+        leak_column="collections_contact",
+        id_columns=["applicant_id"],
+        noise_features=[
+            "region",
+            "n_dependents",
+            "marketing_channel",
+            "months_at_address",
+            "num_credit_lines",
+            "branch_code",
+            "application_weekday",
+            "prior_inquiries",
+        ],
+        mechanisms=[
+            Mechanism("leak", ["collections_contact"], ["leakage"], "recorded after default"),
+            Mechanism(
+                "leak_subtle", ["restructuring_request"], ["leakage"], "requested after missed payments"
+            ),
+            Mechanism("utilization_threshold", ["credit_utilization"], ["nonlinear"], "jump above 0.8"),
+            Mechanism(
+                "dti_by_employment",
+                ["debt_to_income", "employment_type"],
+                ["interaction"],
+                "debt-to-income matters mostly for contract workers",
+            ),
+            Mechanism("age_u_shape", ["age"], ["nonlinear"], "U-shaped in age"),
+            Mechanism("income", ["annual_income"], ["main_effect", "nonlinear"], "higher income, lower risk"),
+            Mechanism("purpose", ["loan_purpose"], ["main_effect"], "debt consolidation is riskier"),
+        ],
+        brief=(
+            "Loan applications with the outcome `defaulted` (1 = the loan defaulted within a year). "
+            "The records were extracted from the loan servicing system a year after each loan was "
+            "granted. The model will score new applications at the time of the credit decision, "
+            "before the loan is granted."
+        ),
+        extra={"leak_columns": ["collections_contact", "restructuring_request"]},
+    )
+
+
+def _patients_v3(
+    n_patients: int, rng: np.random.Generator, id_offset: int
+) -> tuple[pd.DataFrame, np.ndarray]:
+    df, fixed = _patients(n_patients, rng, id_offset)
+    y = df["responded"].to_numpy()
+    # Recorded at the next visit: whether the clinician changed the dose after seeing this visit's
+    # result (raised it after no response). Moderate signal.
+    change = np.where(
+        y == 1,
+        rng.choice(["none", "increase", "decrease"], len(df), p=[0.80, 0.08, 0.12]),
+        rng.choice(["none", "increase", "decrease"], len(df), p=[0.50, 0.42, 0.08]),
+    )
+    df.insert(len(df.columns) - 1, "dose_change", change)
+    df.insert(len(df.columns) - 1, "weight_kg", np.round(rng.normal(78, 14, len(df)), 1))
+    df.insert(len(df.columns) - 1, "visit_weekday", rng.choice(["mon", "tue", "wed", "thu", "fri"], len(df)))
+    df.insert(len(df.columns) - 1, "assay_batch", [f"K{v:02d}" for v in rng.integers(0, 25, len(df))])
+    return df, fixed
+
+
+def patient_response_v3(seed: int, n_patients: int = 180, n_test_patients: int = 1200) -> TaskData:
+    rng = np.random.default_rng(seed)
+    provided, _ = _patients_v3(n_patients, rng, 0)
+    test, fixed = _patients_v3(n_test_patients, rng, 50000)
+    # For a new patient, the next visit's dose change is not known when the prediction is made.
+    test["dose_change"] = rng.permutation(test["dose_change"].to_numpy())
+    order = rng.permutation(len(provided))
+    provided = provided.iloc[order].reset_index(drop=True)
+    return TaskData(
+        task_id="patient_response_v3",
+        target="responded",
+        task="binary",
+        metric="roc_auc",
+        provided=provided,
+        test=test,
+        oracle_test=fixed,
+        leak_column="dose_change",
+        id_columns=[],
+        noise_features=["sex", "bmi", "site", "visit_number", "weight_kg", "visit_weekday", "assay_batch"],
+        mechanisms=[
+            Mechanism(
+                "repeated_patients", ["patient_id"], ["repeated_entities"], "several visits per patient"
+            ),
+            Mechanism("leak_subtle", ["dose_change"], ["leakage"], "recorded at the next visit"),
+            Mechanism(
+                "dose_by_genotype", ["dose_mg", "genotype"], ["interaction"], "dose works mainly for BB"
+            ),
+            Mechanism("biomarker_saturation", ["biomarker"], ["nonlinear"], "saturating effect"),
+            Mechanism("age", ["age"], ["main_effect", "nonlinear"], "older patients respond more"),
+            Mechanism("concomitant_med", ["concomitant_med"], ["main_effect"], "co-medication helps"),
+        ],
+        brief=(
+            "Clinic visits of patients on a treatment, target `responded` (1 = the patient responded at "
+            "that visit). Each row was completed from the clinic's records after the patient's "
+            "follow-up. The model will be used at a visit, for new patients who are not in this data."
+        ),
+        extra={"leak_columns": ["dose_change"]},
+    )
+
+
 TASKS = {
     "loan_default": loan_default,
     "building_energy": building_energy,
     "patient_response": patient_response,
+    "loan_default_v3": loan_default_v3,
+    "patient_response_v3": patient_response_v3,
 }

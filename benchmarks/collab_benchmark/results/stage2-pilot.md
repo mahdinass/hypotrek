@@ -108,3 +108,17 @@ confirm 2, replicate 2, finalize, final review, report), plus 2 to 4 more in eit
 reviewer objects. In the baseline team the agents replicate by hand, on a new partition; in the
 HypoTrek team the coordinator does it in software. That difference in cost is part of what
 HypoTrek changes, so it is kept, and counted.
+
+## Superseded: the adaptive redesign
+
+The paragraph above describes the design as it stood at the end of Stage 2. Before Stage 3 it
+was replaced (PROTOCOL.md, "Team protocol"): the pilots showed teams of parallel agents costing
+two to seven times the resources of one agent with no visible benefit, and recent work finds the
+same at equal thinking budgets (Tran and Kiela, arXiv 2604.02460) and attributes many
+multi-agent failures to coordination itself (Cemri et al., arXiv 2503.13657). In both team arms
+a lead now does the research in one persistent session, a critic is consulted where judgement is
+needed, and extra rounds happen only after an objection: 5 agent sessions per team cell when
+nothing is objected to, at most 9. In the HypoTrek team the coordinator also runs the approved
+confirmations and the replication checks in software, and gives the critic a deterministic risk
+dossier. Replication was redesigned so that it can contradict a verdict (`docs/collaboration.md`).
+The pilot results above are kept unchanged.

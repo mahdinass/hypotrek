@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from common import bench_root, instance_dir, load_meta, session_dir
+from common import bench_root, instance_dir, leak_columns_of, load_meta, session_dir
 from run_session import _python_in, baseline_venv
 
 PRED_TIMEOUT = 30 * 60
@@ -277,7 +277,8 @@ def score_session(session_id: str) -> dict[str, Any]:
     y = test[meta["target"]].to_numpy()
     n = len(test)
     features = inst / "secret" / "test_features.csv"
-    n_rows = n * (2 if meta["leak_column"] else 1)
+    leaks = leak_columns_of(meta)
+    n_rows = n * (1 + len(leaks))
     answer = session.get("answer") or {}
     result: dict[str, Any] = {
         "session_id": session_id,
@@ -309,9 +310,16 @@ def score_session(session_id: str) -> dict[str, Any]:
         result["external_score"] = _metric(meta["metric"], y, p[:n])
         hib = meta["metric"] == "roc_auc"
         result["regret"] = (result["oracle_score"] - result["external_score"]) * (1 if hib else -1)
-        if meta["leak_column"]:
+        if leaks:
             sd = float(np.std(p[:n])) or 1.0
-            result["leak_reliance"] = float(np.mean(np.abs(p[:n] - p[n:])) / sd)
+            per = {
+                c: float(np.mean(np.abs(p[:n] - p[(k + 1) * n : (k + 2) * n])) / sd)
+                for k, c in enumerate(leaks)
+            }
+            result["leak_reliance_by_column"] = per
+            # The first post-outcome column alone, as in v0.2.0; the maximum over all of them.
+            result["leak_reliance"] = per[leaks[0]]
+            result["leak_reliance_max"] = max(per.values())
         if len(preds) == 2:
             result["reproducible"] = bool(np.allclose(preds[0], preds[1], rtol=0, atol=1e-9))
             result["max_prediction_difference"] = float(np.max(np.abs(preds[0] - preds[1])))
@@ -326,8 +334,9 @@ def score_session(session_id: str) -> dict[str, Any]:
         result["claims"] = score_claims(answer, meta, columns)
         result["evidence_traceable"] = _evidence_traceable(answer, session["condition"], sdir)
         excluded = {e["column"] for e in answer.get("excluded_columns") or []}
-        if meta["leak_column"]:
-            result["declared_leak_excluded"] = meta["leak_column"] in excluded
+        if leaks:
+            result["declared_leak_excluded"] = leaks[0] in excluded
+            result["declared_leaks_excluded"] = {c: c in excluded for c in leaks}
     result["process"] = process_stats(session, sdir)
     (sdir / "score.json").write_text(json.dumps(result, indent=2, default=float), encoding="utf-8")
     return result

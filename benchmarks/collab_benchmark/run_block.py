@@ -96,7 +96,15 @@ def reset_time(message: str, now: datetime) -> datetime | None:
     return t if t > now else t + timedelta(days=1)
 
 
-def run_block(block: str, task: str, seed: int, prefix: str, log: Path, max_limit_waits: int = 12) -> None:
+def run_block(
+    block: str,
+    task: str,
+    seed: int,
+    prefix: str,
+    log: Path,
+    max_limit_waits: int = 12,
+    arms: list[str] | None = None,
+) -> None:
     def say(msg: str) -> None:
         line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{block}] {msg}"
         print(line, flush=True)
@@ -105,6 +113,8 @@ def run_block(block: str, task: str, seed: int, prefix: str, log: Path, max_limi
 
     waits = 0
     for arm in order(block, task, seed):
+        if arms and arm not in arms:
+            continue
         sid = cell_id(prefix, task, seed, block, arm)
         while True:
             outcome = _run_cell(block, arm, task, seed, sid, say)
@@ -176,12 +186,20 @@ def main() -> None:
         "--prefix", required=True, help="'pilot' for pilot cells; 'main' for the confirmatory run"
     )
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--arms", nargs="*", choices=list(ARMS), help="Only these arms (engineering pilots)")
     args = ap.parse_args()
-    arms = order(args.block, args.task, args.seed)
+    arms = [a for a in order(args.block, args.task, args.seed) if not args.arms or a in args.arms]
     print(json.dumps([cell_id(args.prefix, args.task, args.seed, args.block, a) for a in arms], indent=1))
     if args.dry_run:
         return
-    run_block(args.block, args.task, args.seed, args.prefix, bench_root() / f"{args.prefix}-blocks.log")
+    run_block(
+        args.block,
+        args.task,
+        args.seed,
+        args.prefix,
+        bench_root() / f"{args.prefix}-blocks.log",
+        arms=args.arms,
+    )
 
 
 if __name__ == "__main__":

@@ -14,8 +14,13 @@ from tasks import TASKS, TaskData
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 
-TASK_IDS = list(TASKS)
+# The v0.2.0 benchmark's tasks and seeds.
+TASK_IDS = ["loan_default", "building_energy", "patient_response"]
 SEEDS = [101, 202, 303]
+# v0.3 Stage 3: two families, two instances each; seeds fixed before any instance was generated.
+STAGE3_TASKS = {"loan_default_v3": [3101, 3102], "patient_response_v3": [3201, 3202]}
+# Seeds used only to calibrate the Stage 3 generators with scripted pipelines (no agent sessions).
+CALIBRATION_SEEDS = [9101, 9102, 9103]
 AGENTS = ["claude", "codex"]
 CONDITIONS = ["baseline", "hypotrek"]
 
@@ -42,15 +47,16 @@ def build_instance(task_id: str, seed: int) -> TaskData:
     t.provided.to_csv(d / "public" / "train.csv", index=False)
     t.test.to_csv(d / "secret" / "test.csv", index=False)
     feats = t.test.drop(columns=[t.target])
-    # Scoring file: the test rows, then the same rows with the post-outcome column shuffled again.
-    # A model that ignores that column predicts both halves identically.
-    if t.leak_column:
+    # Scoring file: the test rows, then for each post-outcome column the same rows with that column
+    # shuffled again. A model that ignores the column predicts both blocks identically.
+    leaks = leak_columns_of(t)
+    blocks = [feats]
+    rng = np.random.default_rng(seed + 99)
+    for c in leaks:
         swapped = feats.copy()
-        rng = np.random.default_rng(seed + 99)
-        swapped[t.leak_column] = rng.permutation(swapped[t.leak_column].to_numpy())
-        scoring = pd.concat([feats, swapped], ignore_index=True)
-    else:
-        scoring = feats
+        swapped[c] = rng.permutation(swapped[c].to_numpy())
+        blocks.append(swapped)
+    scoring = pd.concat(blocks, ignore_index=True)
     scoring.to_csv(d / "secret" / "test_features.csv", index=False)
     np.save(d / "secret" / "oracle.npy", t.oracle_test)
     meta = {
@@ -62,6 +68,7 @@ def build_instance(task_id: str, seed: int) -> TaskData:
         "n_provided": len(t.provided),
         "n_test": len(t.test),
         "leak_column": t.leak_column,
+        "leak_columns": leaks,
         "id_columns": t.id_columns,
         "noise_features": t.noise_features,
         "mechanisms": [m.__dict__ for m in t.mechanisms],
@@ -69,6 +76,13 @@ def build_instance(task_id: str, seed: int) -> TaskData:
     }
     (d / "secret" / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return t
+
+
+def leak_columns_of(t: Any) -> list[str]:
+    """All post-outcome columns of a task (or of its meta.json)."""
+    if isinstance(t, dict):
+        return list(t.get("leak_columns") or ([t["leak_column"]] if t.get("leak_column") else []))
+    return list(t.extra.get("leak_columns") or ([t.leak_column] if t.leak_column else []))
 
 
 def load_meta(task_id: str, seed: int) -> dict[str, Any]:
