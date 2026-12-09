@@ -5,25 +5,30 @@ delegates each research task to an agent endpoint over A2A, mirrors every delega
 task board, and performs the steps that must not be left to a participant: the sealed holdout
 evaluation of the frozen, independently reviewed candidate, the report and the evidence bundle.
 
-The phase protocol::
+Two protocols. ``adaptive`` (the default) brings in a second reasoning agent only where software
+cannot do the job, and only as often as the evidence calls for::
 
-    setup          the lead (only when the collaboration starts without a study): register the
-                   data and create the managed study
-    explore        every agent: baselines, then pre-registered confirmatory hypotheses (not run)
-    review         every agent with work by others waiting: approve or object to each hypothesis
-    revise         agents whose hypotheses drew objections: withdraw each, optionally replacing it
-                   with one revised hypothesis that answers the objections
-    re_review      the revisions are reviewed like any other hypothesis
-    confirm        every agent with approved hypotheses: run the registered candidate, conclude,
-                   record a finding
-    replicate      by default the coordinator: re-runs each concluded confirmatory candidate and its
-                   reference on a fresh cross-validation partition (no agent session); with
-                   replication="agents", every agent re-runs other agents' candidates instead
-    finalize       the lead agent: freeze one final candidate with a justification
-    freeze_review  another agent: approve or object to the freeze
-    close          the coordinator: holdout evaluation (if a freeze is approved), report, bundle
-    report         the lead (only when a final-answer schema is configured): the structured final
-                   answer, written after seeing the holdout result
+    explore        the lead alone: registers the data and the managed study if there is none,
+                   explores, and pre-registers confirmatory hypotheses (does not run them)
+    review         the critic(s), only if there are hypotheses to review: first an independent
+                   assessment of the risks, from the data and a software dossier, then approve or
+                   object to each plan; a critic may register one alternative hypothesis
+    revise         only after an objection (or an alternative to review): the lead answers it
+    re_review      only revised items are reviewed again
+    confirm        software: runs each approved candidate exactly as registered and concludes it
+                   with the pre-registered test (no agent session)
+    replicate      software: the checks that could contradict each verdict (fresh partition,
+                   another training seed for seed-dependent models; governance.replication_plan)
+    finalize       the lead: records findings and freezes one final candidate
+    freeze_review  the critic: reviews the findings and the freeze, with the dossier and the
+                   replication results
+    refinalize     only if the freeze was rejected: the lead answers once
+    refreeze_review  the critic reviews the new freeze; a second rejection leaves no holdout
+    close          software: holdout of the approved freeze, report, evidence bundle
+    report         the lead: the structured final answer, after the holdout result
+
+``full`` is the fixed workflow of the v0.3 pilots: a setup phase, every agent explores, reviews and
+confirms in every round, then finalize, freeze review, close and report.
 
 Each phase only runs the tasks that have work; an empty phase is skipped. The state of a
 collaboration lives in ``<lab>/collab/<collab id>/`` (the collab id is the study id unless the
@@ -63,12 +68,16 @@ PHASES = [
     "replicate",
     "finalize",
     "freeze_review",
+    "refinalize",
+    "refreeze_review",
     "close",
     "report",
 ]
+PROTOCOLS = ("adaptive", "full")
 # State files written before phase names were stored keep an index into this list.
 _LEGACY_PHASES = ["explore", "review", "confirm", "replicate", "finalize", "freeze_review", "close"]
 AGENT_CAPS = ["hypothesize", "experiment", "review", "replicate"]
+CRITIC_CHECK_RUNS = 4
 COORDINATOR = "coordinator"
 
 
@@ -98,6 +107,10 @@ class CollabConfig:
     # Who replicates concluded confirmatory results: "coordinator" (resampled folds, no agent
     # session) or "agents" (each agent re-runs the others' candidates with run_reproduce).
     replication: str = "coordinator"
+    # "adaptive" (second agent only where needed) or "full" (every agent in every phase).
+    protocol: str = "adaptive"
+    # Resume the lead's own CLI session across its tasks instead of starting a fresh one.
+    persistent_sessions: bool = False
     created: str = field(default_factory=now_iso)
 
 
@@ -132,6 +145,8 @@ def init_collaboration(
     deadlines: dict[str, float] | None = None,
     collab_id: str | None = None,
     replication: str = "coordinator",
+    protocol: str = "adaptive",
+    persistent_sessions: bool = False,
 ) -> dict[str, Any]:
     """Register the agents and the coordinator identities and write the collaboration's state.
 
@@ -146,6 +161,10 @@ def init_collaboration(
             )
     if replication not in ("coordinator", "agents"):
         raise HypoTrekError("replication must be 'coordinator' or 'agents'.")
+    if protocol not in PROTOCOLS:
+        raise HypoTrekError(f"protocol must be one of {PROTOCOLS}.")
+    if protocol == "adaptive" and replication != "coordinator":
+        raise HypoTrekError("The adaptive protocol replicates in software (replication='coordinator').")
     collab_id = collab_id or study_id
     if not collab_id:
         raise HypoTrekError("Give a study id or a collab id.")
@@ -164,9 +183,11 @@ def init_collaboration(
     tokens: dict[str, Any] = {"agents": {}}
     suffix = collab_id[-6:]
     if f"{COORDINATOR}-{suffix}" not in existing:
+        # In the adaptive protocol the coordinator also runs the registered confirmatory candidates.
+        caps = ["coordinate", "replicate", *(["experiment"] if protocol == "adaptive" else [])]
         tokens["coordinator"] = lab.add_agent(
             f"{COORDINATOR}-{suffix}",
-            ["coordinate", "replicate"],
+            caps,
             provider="hypotrek",
             description="Study coordinator",
         )["token"]
@@ -193,8 +214,10 @@ def init_collaboration(
         answer_schema,
         deadlines,
         replication,
+        protocol,
+        persistent_sessions,
     )
-    first = "explore" if study_id else "setup"
+    first = "explore" if study_id or protocol == "adaptive" else "setup"
     state = {
         "config": asdict(cfg),
         "phase": first,
@@ -282,6 +305,35 @@ hypothesis_list show them; the reviews are in the study's records). For each one
 (hypothesis_withdraw) and either register one revised confirmatory hypothesis that answers the
 objections (hypothesis_propose with parent_id=<the old id>, kind="confirmatory" and a plan) or, if
 the objection is right and cannot be answered, nothing. Do not run candidates.""",
+    "investigate": """Your task: investigate, as the team's primary researcher. Profile the dataset
+(dataset_profile), decide how the data must be validated for its intended use, establish baselines
+and explore with at most {max_runs} runs, and stop exploring when further runs are unlikely to change
+your conclusions. Then register at most {max_hyp} confirmatory hypotheses for the claims that matter:
+each specific and falsifiable, about a candidate you have NOT run, compared with a succeeded run, with
+expect and min_effect fixed before seeing the candidate's result. Do not run the candidates: after
+independent review the coordinator runs them exactly as registered and concludes them.""",
+    "critique": """Your task: critique, as the team's independent methodologist. Work in this order.
+1. Before reading the other agent's hypotheses, write down (note_add, kind="concern") your own
+   assessment of the risks in this problem: how the data could mislead (leakage, repeated entities,
+   time order, selection), which validation the intended use requires, and which claims would need
+   the strongest evidence. Use dataset_profile and the software dossier below; you may launch at most
+   {checks} exploratory runs (role="exploration") to test a specific suspicion.
+2. Review every hypothesis waiting for you (review_submit): approve, or object with specific,
+   checkable reasons when the comparison is confounded, the validation does not match the intended
+   use, there is a leakage risk, or the statement claims more than the test can show. Do not object
+   to matters of taste: an objection costs the team a revision round.
+3. If the hypotheses miss a claim your assessment shows matters, you may register ONE confirmatory
+   hypothesis of your own (with a plan); the other agent reviews it.""",
+    "final_review": """Your task: final review, as the team's independent methodologist. The coordinator
+has run the approved confirmatory tests and the replication checks (the dossier below summarises them;
+replication_status gives details). Review every finding and the final-candidate freeze waiting for
+you (review_submit). Object to a finding whose statement goes beyond its evidence or whose
+replication failed; object to the freeze if a better-justified candidate exists or the chosen one
+depends on a methodological flaw. Give specific reasons.""",
+    "refinalize": """Your task: answer the objection to your final-candidate freeze (study_brief and the
+reviews show it). Either freeze a different candidate with candidate_freeze and a justification that
+addresses the objection, or, if you still hold your choice, freeze the same run again with a
+justification that answers each point. This is the last round.""",
     "setup": """Your task: set up. Register the data with dataset_register and create the team's study with
 study_create and governance="managed". Do not run experiments yet.""",
     "report": """Your task: report. The coordinator has evaluated the frozen final candidate on the sealed holdout
@@ -292,7 +344,18 @@ study_create and governance="managed". Do not run experiments yet.""",
 def build_prompt(lab: Lab, cfg: dict[str, Any], agent: str, kind: str) -> str:
     sid = cfg["study_id"]
     if sid is None:
-        return f"You are {agent}, the lead of a team of research agents.\n\n" + _TASKS[kind]
+        head = f"You are {agent}, the lead of a team of research agents.\n\n"
+        if kind == "investigate":
+            return (
+                head + "First register the data with dataset_register and create the team's study with "
+                'study_create and governance="managed".\n\n'
+                + _TASKS[kind].format(
+                    max_runs=cfg["max_exploration_runs"],
+                    max_hyp=cfg["max_hypotheses_per_agent"],
+                    checks=CRITIC_CHECK_RUNS,
+                )
+            )
+        return head + _TASKS[kind]
     s = lab._study(sid)
     ds = lab._dataset(s["dataset_id"])
     others = [a["name"] for a in cfg["agents"] if a["name"] != agent]
@@ -301,7 +364,11 @@ def build_prompt(lab: Lab, cfg: dict[str, Any], agent: str, kind: str) -> str:
         f"HypoTrek study {sid}: {s['title']}.\nObjective: {s['objective']}\nDataset: {ds['name']} "
         f"({ds['task']}, target '{ds['target']}'). Primary metric: {s['metric']}.\n"
     )
-    task = _TASKS[kind].format(max_runs=cfg["max_exploration_runs"], max_hyp=cfg["max_hypotheses_per_agent"])
+    task = _TASKS[kind].format(
+        max_runs=cfg["max_exploration_runs"],
+        max_hyp=cfg["max_hypotheses_per_agent"],
+        checks=CRITIC_CHECK_RUNS,
+    )
     return head + "\n" + _RULES.format(sid=sid) + "\n\n" + task
 
 
@@ -310,6 +377,8 @@ def build_prompt(lab: Lab, cfg: dict[str, Any], agent: str, kind: str) -> str:
 # ----------------------------------------------------------------------------------------------
 def plan_phase(lab: Lab, cfg: dict[str, Any], ident: dict[str, str], phase: str) -> list[tuple[str, str]]:
     """The (agent, task kind) pairs that have work in this phase, judged from the lab's records."""
+    if cfg.get("protocol", "full") == "adaptive":
+        return _plan_adaptive(lab, cfg, ident, phase)
     sid = cfg["study_id"]
     agents = [a["name"] for a in cfg["agents"]]
     if phase == "setup":
@@ -373,6 +442,53 @@ def plan_phase(lab: Lab, cfg: dict[str, Any], ident: dict[str, str], phase: str)
             "SELECT actor FROM findings WHERE study_id = ? AND status = 'provisional'", (sid,)
         )
         return [(a, "review") for a in agents if any(f["actor"] != ident[a] for f in waiting)]
+    return []
+
+
+def _plan_adaptive(lab: Lab, cfg: dict[str, Any], ident: dict[str, str], phase: str) -> list[tuple[str, str]]:
+    sid = cfg["study_id"]
+    lead = cfg["lead"]
+    critics = [a["name"] for a in cfg["agents"] if a["name"] != lead]
+    if phase == "explore":
+        return [(lead, "investigate")]
+    if phase == "report":
+        return [(lead, "report")] if cfg.get("answer_schema") else []
+    if sid is None or phase in ("setup", "confirm", "replicate", "close"):
+        return []  # setup is part of the lead's investigation; the rest is software
+    hyps = lab.list_hypotheses(sid)
+
+    def pending_for(a: str) -> bool:
+        return any(h["review_status"] == "pending" and h["actor"] != ident[a] for h in hyps)
+
+    if phase in ("review", "re_review"):
+        kind = "critique" if phase == "review" else "review"
+        return [(a, kind) for a in critics if pending_for(a)]
+    if phase == "revise":
+        # Only when there is something to answer: an objection, or a critic's alternative hypothesis.
+        return [
+            (a, "revise")
+            for a in [lead, *critics]
+            if pending_for(a)
+            or any(
+                h["actor"] == ident[a] and h["review_status"] == "rejected" and h["status"] == "proposed"
+                for h in hyps
+            )
+        ]
+    freezes = lab.ledger.query(
+        "SELECT actor, status FROM freezes WHERE study_id = ? ORDER BY created", (sid,)
+    )
+    if phase == "finalize":
+        succeeded = lab.ledger.query(
+            "SELECT 1 FROM runs WHERE study_id = ? AND status = 'succeeded' LIMIT 1", (sid,)
+        )
+        return [(lead, "finalize")] if succeeded and not freezes else []
+    if phase in ("freeze_review", "refreeze_review"):
+        if freezes and freezes[-1]["status"] == "pending":
+            return [(a, "final_review") for a in critics if ident[a] != freezes[-1]["actor"]][:1]
+        return []
+    if phase == "refinalize":
+        once = len(freezes) == 1 and freezes[0]["status"] == "rejected"
+        return [(lead, "refinalize")] if once else []
     return []
 
 
@@ -479,6 +595,11 @@ class Coordinator:
         prompt = (
             self.prompt_fn(agent, phase) if self.prompt_fn else build_prompt(self.lab, self.cfg, agent, kind)
         )
+        if kind in ("critique", "final_review") and self.study_id:
+            from hypotrek import coordination
+
+            stage = "plans" if kind == "critique" else "final"
+            prompt += "\n\n" + coordination.dossier(self.lab, self.study_id, stage)
         minutes = float((self.cfg.get("deadlines") or {}).get(phase) or spec["timeout_minutes"])
         board = self.study_id is not None  # the task board belongs to the study
         if board:
@@ -501,6 +622,8 @@ class Coordinator:
         }
         if kind == "report" and self.cfg.get("answer_schema"):
             payload["answer_schema"] = self.cfg["answer_schema"]
+        if self.cfg.get("persistent_sessions") and agent == self.cfg["lead"]:
+            payload["session_key"] = f"{self.collab_id}-{agent}"
         client = clients[agent]
         a2a_id, mid = await client.send(payload, message_id=f"{task_id}:msg")
         if board:
@@ -552,6 +675,13 @@ class Coordinator:
         self.study_id = self.cfg["study_id"] = managed[0]["id"]
 
     async def _run_phase(self, clients: dict[str, Any], phase: str) -> None:
+        adaptive = self.cfg.get("protocol", "full") == "adaptive"
+        if phase == "confirm" and adaptive:
+            self.state["confirmations"] = await asyncio.to_thread(self.confirm)
+            self.log(
+                f"phase confirm: {len(self.state['confirmations'])} hypotheses tested by the coordinator"
+            )
+            return
         if phase == "replicate" and self.cfg.get("replication", "agents") == "coordinator":
             self.state["replications"] = await asyncio.to_thread(self.replicate)
             self.log(
@@ -563,7 +693,7 @@ class Coordinator:
         attempt = 1 + sum(1 for d in self.state["delegations"] if d["phase"] == phase)
         done = await asyncio.gather(*(self._delegate(clients, phase, a, k, attempt) for a, k in work))
         self.state["delegations"].extend(done)
-        if phase == "setup" and work:
+        if (phase == "setup" or (phase == "explore" and adaptive)) and work and self.study_id is None:
             self._adopt_study()
         if phase == "report":
             ans = next((d.get("answer") for d in done if d["state"] == "completed"), None)
@@ -588,32 +718,103 @@ class Coordinator:
         """The agents' phases up to the coordinator's own 'close' step."""
         await self._run_phases_until(clients, "close")
 
-    def replicate(self, wait_seconds: float = 1800) -> list[dict[str, Any]]:
-        """Re-run each concluded confirmatory candidate and its reference on fresh folds.
+    def confirm(self, wait_seconds: float = 3600) -> list[dict[str, Any]]:
+        """Run each approved confirmatory candidate exactly as registered and conclude it.
 
-        One resample seed per study, so a reference shared by several hypotheses is re-run once.
-        Idempotency keys make the step safe to repeat after an interruption.
+        This is mechanical, so software does it: the binding fixes the candidate and the reference,
+        and the verdict is the pre-registered statistical test. Idempotency keys make it safe to
+        repeat after an interruption.
         """
         sid = self.study_id
-        seed = 1 + int(hashlib.sha256(f"{sid}:replication".encode()).hexdigest()[:6], 16)
+        out: list[dict[str, Any]] = []
+        todo = [
+            h
+            for h in self.lab.list_hypotheses(sid)
+            if h["kind"] == "confirmatory"
+            and h["review_status"] == "approved"
+            and h["status"] in ("proposed", "testing")
+        ]
+        launched: dict[str, str | None] = {}
+        for h in todo:
+            hid = h["hypothesis_id"]
+            b = self.lab._hypothesis(hid).get("binding") or {}
+            try:
+                r = self.lab.run_experiment(
+                    sid,
+                    f"confirmatory test of {hid}",
+                    hypothesis_id=hid,
+                    role="candidate",
+                    idempotency_key=f"{sid}:confirm:{hid}",
+                    **(b.get("candidate") or {}),
+                )
+                launched[hid] = r.get("run_id") or r.get("duplicate_of")
+            except HypoTrekError as e:
+                self.log(f"  candidate of {hid} not launched: {e}")
+                out.append({"hypothesis_id": hid, "error": str(e)})
+        deadline = time.monotonic() + wait_seconds
+        for hid, rid in launched.items():
+            st: dict[str, Any] = {}
+            while rid and time.monotonic() < deadline:
+                st = self.lab.run_status(rid, wait_seconds=min(30, max(1, deadline - time.monotonic())))
+                if st.get("status") not in ("queued", "running"):
+                    break
+            b = self.lab._hypothesis(hid).get("binding") or {}
+            if st.get("status") != "succeeded":
+                out.append({"hypothesis_id": hid, "run_id": rid, "error": f"candidate {st.get('status')}"})
+                continue
+            try:
+                c = self.lab.conclude_hypothesis(
+                    hid, rid, b["reference_run"], "Concluded by the coordinator with the pre-registered test."
+                )
+                out.append(
+                    {"hypothesis_id": hid, "run_id": rid, "verdict": c.get("verdict") or c.get("status")}
+                )
+            except HypoTrekError as e:
+                out.append({"hypothesis_id": hid, "run_id": rid, "error": str(e)})
+        return out
+
+    def replicate(self, wait_seconds: float = 1800) -> list[dict[str, Any]]:
+        """Run, for each concluded confirmatory hypothesis, the checks that could contradict it.
+
+        ``governance.replication_plan`` chooses them: the candidate and its reference on a fresh
+        cross-validation partition, and the candidate with another training seed when its model
+        depends on the seed. Seeds come from the study id, so they are fixed before any result is
+        seen and nobody can re-draw them. One partition per study, so a reference shared by several
+        hypotheses is re-run once. Idempotency keys make the step safe to repeat.
+        """
+        from hypotrek import governance
+
+        sid = self.study_id
+        digest = hashlib.sha256(f"{sid}:replication".encode()).hexdigest()
+        seed = 1 + int(digest[:6], 16)
+        train_seed = 1 + int(digest[6:12], 16)
         hyps = [
             h
             for h in self.lab.list_hypotheses(sid)
             if h["kind"] == "confirmatory" and h["status"] in ("supported", "refuted", "inconclusive")
         ]
         launched: dict[str, str] = {}
+
+        def launch(key: str, rid: str, **kw: Any) -> None:
+            if key in launched:
+                return
+            try:
+                r = self.lab.reproduce_run(rid, idempotency_key=f"{sid}:replicate:{key}", **kw)
+            except HypoTrekError as e:  # e.g. the budget is spent: record it, go on
+                self.log(f"  replication {key} not launched: {e}")
+                return
+            launched[key] = r.get("run_id") or r.get("duplicate_of")
+
         for h in hyps:
             v = self.lab._hypothesis(h["hypothesis_id"]).get("verdict") or {}
-            for rid in (v.get("candidate_run"), v.get("reference_run")):
-                if rid and rid not in launched:
-                    try:
-                        r = self.lab.reproduce_run(
-                            rid, resample_seed=seed, idempotency_key=f"{sid}:replicate:{rid}:{seed}"
-                        )
-                    except HypoTrekError as e:  # e.g. the budget is spent: record it, go on
-                        self.log(f"  replication of {rid} not launched: {e}")
-                        continue
-                    launched[rid] = r.get("run_id") or r.get("duplicate_of")
+            checks = governance.replication_plan(self.lab, h["hypothesis_id"])["checks"]
+            cand, ref = v.get("candidate_run"), v.get("reference_run")
+            if "resample_robustness" in checks:
+                for rid in (cand, ref):
+                    if rid:
+                        launch(f"{rid}:{seed}", rid, resample_seed=seed)
+            if "seed_robustness" in checks and cand:
+                launch(f"{cand}:seed{train_seed}", cand, seed=train_seed)
         deadline = time.monotonic() + wait_seconds
         for new in launched.values():
             while time.monotonic() < deadline:
@@ -627,7 +828,9 @@ class Coordinator:
                 {
                     "hypothesis_id": h["hypothesis_id"],
                     "verdict": h["status"],
+                    "status": rs["status"],
                     "replicated": rs["replicated"],
+                    "required_checks": rs.get("required_checks", []),
                     "attempts": rs["attempts"],
                 }
             )

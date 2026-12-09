@@ -25,6 +25,8 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
+import numpy as np
+
 from hypotrek.errors import HypoTrekError, IntegrityError, NotFoundError
 from hypotrek.util import new_id, now_iso
 
@@ -491,10 +493,13 @@ def finding_state(lab: Any, finding: dict[str, Any]) -> dict[str, Any]:
     for hid in finding["evidence"].get("hypotheses", []):
         replications.append(replication_state(lab, hid))
     replicated = bool(replications) and all(x["replicated"] for x in replications)
+    contradicted = any(x.get("status") == "contradicted" for x in replications)
     study = lab._study(finding["study_id"])
     needs_rep = managed(study) and settings(study).get("replication_required")
     if disputed:
         state = "disputed"
+    elif contradicted:
+        state = "contradicted by replication"
     elif approved and (replicated or not needs_rep):
         state = "confirmed"
     elif approved:
@@ -504,63 +509,243 @@ def finding_state(lab: Any, finding: dict[str, Any]) -> dict[str, Any]:
     return {"state": state, "independent_reviews": len(independent), "replications": replications}
 
 
-def replication_state(lab: Any, hypothesis_id: str) -> dict[str, Any]:
-    """Whether a concluded hypothesis's verdict held up when its candidate was re-run.
+# Catalogue models whose fit depends on the training seed with default settings. Boosting models are
+# stochastic only with row or column subsampling; code-mode models are unknown, so they are checked.
+STOCHASTIC_MODELS = {"random_forest", "extra_trees", "mlp", "torch_mlp"}
+_SUBSAMPLING = ("subsample", "colsample_bytree", "colsample_bylevel", "feature_fraction", "bagging_fraction")
 
-    A replication counts when an agent other than the candidate's author re-ran the candidate
-    (``reproduce_run``, optionally with another seed) and the paired test of that re-run against
-    the same reference gives the same verdict. A re-run on resampled folds is compared with a
-    re-run of the reference on the same resampled folds; until one exists it is pending.
+
+def seed_dependent(spec: dict[str, Any]) -> bool:
+    """Whether a run's scores can change with the training seed (deterministic models cannot)."""
+    m = spec.get("model") or {}
+    if m.get("kind") == "code":
+        return True
+    name, params = m.get("name"), m.get("params") or {}
+    if name in STOCHASTIC_MODELS:
+        return True
+    if name == "hist_gradient_boosting" and params.get("early_stopping") is True:
+        return True
+    if name == "gradient_boosting" and isinstance(params.get("max_features"), (int, float, str)):
+        return True
+    return any(isinstance(params.get(k), (int, float)) and float(params[k]) < 1 for k in _SUBSAMPLING)
+
+
+def replication_plan(lab: Any, hypothesis_id: str) -> dict[str, Any]:
+    """Which checks can contradict this hypothesis's verdict, chosen from what it rests on.
+
+    * ``resample_robustness``: the candidate and its reference re-evaluated on a fresh
+      cross-validation partition. Applies to every claim judged by cross-validation, except on
+      time-ordered data, where random partitions would break the temporal split.
+    * ``seed_robustness``: the candidate refitted with another training seed on the same folds.
+      Only for models whose fit depends on the seed; for a deterministic model it cannot fail.
+    * ``reimplementation`` (recommended, not run by software): another agent rebuilds a code-mode
+      candidate from its description, which checks the code and not only the numbers.
+
+    Exact reruns (same spec, seed and folds) are reproducibility checks and never count here, and
+    the sealed holdout is external validation of the final candidate only.
+    """
+    h = lab._hypothesis(hypothesis_id)
+    v = h.get("verdict") or {}
+    out: dict[str, Any] = {
+        "hypothesis_id": hypothesis_id,
+        "checks": [],
+        "not_available": [],
+        "recommended": [],
+    }
+    if "candidate_run" not in v:
+        out["note"] = "not concluded"
+        return out
+    cand = lab._run(v["candidate_run"])
+    ds = lab._dataset(lab._study(h["study_id"])["dataset_id"])
+    if not ds.get("time_column"):
+        out["checks"].append("resample_robustness")
+    else:
+        out["not_available"].append(
+            {
+                "check": "resample_robustness",
+                "reason": "Time-ordered data: a random partition would let models train on the future.",
+            }
+        )
+    if seed_dependent(cand["spec"]):
+        out["checks"].append("seed_robustness")
+    else:
+        out["not_available"].append(
+            {
+                "check": "seed_robustness",
+                "reason": "The candidate model is deterministic: another training seed cannot change it.",
+            }
+        )
+    if (cand["spec"].get("model") or {}).get("kind") == "code":
+        out["recommended"].append("reimplementation")
+    return out
+
+
+def _check_of(run: dict[str, Any], orig: dict[str, Any]) -> str:
+    if run["spec"].get("resample_seed") is not None and run["spec"].get("resample_seed") != orig["spec"].get(
+        "resample_seed"
+    ):
+        return "resample_robustness"
+    if run["spec"].get("seed") != orig["spec"].get("seed"):
+        return "seed_robustness"
+    return "exact_rerun"
+
+
+def replication_state(lab: Any, hypothesis_id: str) -> dict[str, Any]:
+    """Whether a concluded hypothesis's verdict survived the checks that could contradict it.
+
+    Each check in :func:`replication_plan` needs one informative attempt by someone other than the
+    hypothesis's author: the coordinator's, or the first by another agent. The paired test of that
+    attempt against a reference on the same folds must give the same verdict; a different verdict
+    contradicts the hypothesis. An attempt that cannot differ (a deterministic model refitted with
+    another seed) is listed as uninformative and counts for nothing. Exact reruns are reported
+    separately as reproducibility. Later attempts do not replace the designated one, so re-running
+    until a favourable result appears changes nothing; disagreeing later attempts are reported.
     """
     from hypotrek import stats
 
     h = lab._hypothesis(hypothesis_id)
     v = h.get("verdict") or {}
     if h["status"] not in ("supported", "refuted", "inconclusive") or "candidate_run" not in v:
-        return {"hypothesis_id": hypothesis_id, "replicated": False, "attempts": [], "note": "not concluded"}
+        return {
+            "hypothesis_id": hypothesis_id,
+            "status": "not_concluded",
+            "replicated": False,
+            "attempts": [],
+            "reproducibility": [],
+            "note": "not concluded",
+        }
+    plan = replication_plan(lab, hypothesis_id)
     cand = lab._run(v["candidate_run"])
     ref = lab._run(v["reference_run"])
-    attempts = []
-    for r in lab.ledger.query(
-        "SELECT * FROM runs WHERE replicate_of = ? AND status = 'succeeded' ORDER BY created", (cand["id"],)
-    ):
+    author = h["actor"]
+    ref_reruns = lab.ledger.query(
+        "SELECT * FROM runs WHERE replicate_of = ? AND status = 'succeeded' ORDER BY created", (ref["id"],)
+    )
+    rows = list(
+        lab.ledger.query(
+            "SELECT * FROM runs WHERE replicate_of = ? AND status = 'succeeded' ORDER BY created",
+            (cand["id"],),
+        )
+    )
+    # Reimplementations: runs registered against the hypothesis as replications, with their own spec.
+    rows += [
+        r
+        for r in lab.ledger.query(
+            "SELECT * FROM runs WHERE hypothesis_id = ? AND role = 'replication' AND replicate_of IS NULL "
+            "AND status = 'succeeded' ORDER BY created",
+            (hypothesis_id,),
+        )
+    ]
+    attempts: list[dict[str, Any]] = []
+    reproducibility: list[dict[str, Any]] = []
+    metric = v["metric"]
+    for r in rows:
+        check = "reimplementation" if not r["replicate_of"] else _check_of(r, cand)
+        a: dict[str, Any] = {
+            "run_id": r["id"],
+            "actor": r["actor"],
+            "check": check,
+            "evidence_class": r.get("evidence_class"),
+            "independent": r["actor"] != author,
+        }
+        if check == "exact_rerun":
+            fa = np.asarray(cand["fold_scores"][metric], dtype=float)
+            fb = np.asarray(r["fold_scores"][metric], dtype=float)
+            diff = float(np.nanmax(np.abs(fa - fb))) if fa.shape == fb.shape else float("inf")
+            reproducibility.append({**a, "reproduced": diff <= 1e-9, "max_fold_difference": diff})
+            continue
         base = ref
-        if r["spec"].get("resample_seed") is not None:
-            same = [
-                x
-                for x in lab.ledger.query(
-                    "SELECT * FROM runs WHERE replicate_of = ? AND status = 'succeeded' ORDER BY created",
-                    (ref["id"],),
-                )
-                if x["provenance"]["splits_hash"] == r["provenance"]["splits_hash"]
-            ]
+        if check == "resample_robustness":
+            same = [x for x in ref_reruns if x["provenance"]["splits_hash"] == r["provenance"]["splits_hash"]]
             if not same:
                 attempts.append(
                     {
-                        "run_id": r["id"],
-                        "actor": r["actor"],
-                        "evidence_class": r.get("evidence_class"),
-                        "independent": r["actor"] != cand["actor"],
+                        **a,
+                        "informative": False,
                         "verdict": None,
                         "note": "Pending: the reference has not been re-run on the same resampled folds.",
                     }
                 )
                 continue
             base = same[0]
-        test = lab._paired_test(r, base, v["metric"])
+        elif r["provenance"].get("splits_hash") != ref["provenance"].get("splits_hash"):
+            attempts.append(
+                {**a, "informative": False, "verdict": None, "note": "Not on the reference's folds."}
+            )
+            continue
+        if check == "seed_robustness":
+            fa = np.asarray(cand["fold_scores"][metric], dtype=float)
+            fb = np.asarray(r["fold_scores"][metric], dtype=float)
+            if fa.shape == fb.shape and float(np.nanmax(np.abs(fa - fb))) <= 1e-12:
+                attempts.append(
+                    {
+                        **a,
+                        "informative": False,
+                        "verdict": None,
+                        "note": "Identical fold scores with another seed: the model is deterministic, so "
+                        "this re-run could not have contradicted the verdict.",
+                    }
+                )
+                continue
+        test = lab._paired_test(r, base, metric)
         pred = h["prediction"]
         verdict = stats.decide(pred["expect"], test["ci_low"], test["ci_high"], pred["min_effect"])
         attempts.append(
             {
-                "run_id": r["id"],
-                "actor": r["actor"],
-                "evidence_class": r.get("evidence_class"),
-                "independent": r["actor"] != cand["actor"],
-                "resampled": r["spec"].get("resample_seed") is not None,
+                **a,
+                "informative": True,
+                "resampled": check == "resample_robustness",
                 "reference_run": base["id"],
                 "verdict": verdict,
+                "agrees": verdict == h["status"],
                 "ci": [round(test["ci_low"], 6), round(test["ci_high"], 6)],
             }
         )
-    ok = [a for a in attempts if a["independent"] and a["verdict"] == h["status"]]
-    return {"hypothesis_id": hypothesis_id, "replicated": bool(ok), "attempts": attempts}
+    designated: dict[str, dict[str, Any]] = {}
+    for a in attempts:
+        if a["informative"] and a["independent"] and a["check"] not in designated:
+            designated[a["check"]] = a
+    for a in attempts:
+        a["designated"] = designated.get(a["check"]) is a
+    extra_disagreements = [
+        a["run_id"] for a in attempts if a["informative"] and not a["designated"] and not a["agrees"]
+    ]
+    required = list(plan["checks"])
+    not_available = list(plan["not_available"])
+    if "seed_robustness" in required and "seed_robustness" not in designated:
+        # The seed was varied and the scores did not move: on this data the check cannot fail.
+        moot = [a for a in attempts if a["check"] == "seed_robustness" and a["independent"]]
+        if moot:
+            required.remove("seed_robustness")
+            not_available.append(
+                {
+                    "check": "seed_robustness",
+                    "reason": "Another training seed left every fold score unchanged on this data.",
+                    "run_id": moot[0]["run_id"],
+                }
+            )
+    missing = [c for c in required if c not in designated]
+    if not required:
+        status = "not_replicable"
+    elif any(not designated[c]["agrees"] for c in required if c in designated):
+        status = "contradicted"
+    elif missing:
+        status = "pending"
+    else:
+        status = "replicated"
+    out = {
+        "hypothesis_id": hypothesis_id,
+        "status": status,
+        "replicated": status == "replicated",
+        "required_checks": required,
+        "missing_checks": missing,
+        "not_available": not_available,
+        "recommended": plan["recommended"],
+        "attempts": attempts,
+        "reproducibility": reproducibility,
+    }
+    if extra_disagreements:
+        out["additional_disagreements"] = extra_disagreements
+    if status == "not_replicable":
+        out["note"] = "No check that could contradict this verdict is available for this data and model."
+    return out

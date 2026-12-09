@@ -186,6 +186,7 @@ async def test_mcp_server_acts_as_the_token_s_agent(lab: Lab, monkeypatch: pytes
 # ----------------------------------------------------------------------------------------------
 @pytest.mark.slow
 def test_two_agents_collaborate_end_to_end_over_a2a(lab: Lab) -> None:
+    """The full protocol: every agent in every phase."""
     lab.register_dataset("iris", "sklearn:iris")
     sid = lab.create_study(
         "Collab",
@@ -198,7 +199,9 @@ def test_two_agents_collaborate_end_to_end_over_a2a(lab: Lab) -> None:
         orchestrator.AgentSpec("alpha", "scripted", timeout_minutes=5),
         orchestrator.AgentSpec("beta", "scripted", timeout_minutes=5),
     ]
-    setup = orchestrator.init_collaboration(lab, sid, agents, answer_schema={"type": "object"})
+    setup = orchestrator.init_collaboration(
+        lab, sid, agents, answer_schema={"type": "object"}, protocol="full"
+    )
     secrets = json.loads((Path(setup["collab_dir"]) / "secrets.json").read_text(encoding="utf-8"))
     assert setup["lead"] == "alpha" and len(secrets["agents"]) == 2
     with pytest.raises(Exception, match="already has a collaboration"):
@@ -233,7 +236,9 @@ def test_two_agents_collaborate_end_to_end_over_a2a(lab: Lab) -> None:
     assert len(hyps) == 2 and {h["status"] for h in hyps} == {"supported"}
     for h in hyps:
         rep = lab.replication_status(h["hypothesis_id"])
-        assert rep["replicated"] and all(a["actor"] != h["actor"] and a["resampled"] for a in rep["attempts"])
+        assert rep["replicated"], rep
+        assert all(a["actor"] != h["actor"] for a in rep["attempts"])
+        assert {a["check"] for a in rep["attempts"] if a["designated"]} >= {"resample_robustness"}
         reviewers = {
             r["actor"]
             for r in lab.ledger.query("SELECT actor FROM reviews WHERE target_id = ?", (h["hypothesis_id"],))
@@ -311,7 +316,13 @@ def test_collaboration_needs_managed_governance_and_two_agents(lab: Lab) -> None
 def test_a_collaboration_without_a_study_starts_with_the_leads_setup(lab: Lab) -> None:
     agents = [orchestrator.AgentSpec("lead", "scripted"), orchestrator.AgentSpec("partner", "scripted")]
     setup = orchestrator.init_collaboration(
-        lab, None, agents, lead="lead", answer_schema={"type": "object"}, collab_id="cb_setup1"
+        lab,
+        None,
+        agents,
+        lead="lead",
+        answer_schema={"type": "object"},
+        collab_id="cb_setup1",
+        protocol="full",
     )
     state, secret = orchestrator.load_state(lab, "cb_setup1")
     assert state["phase"] == "setup" and setup["collab_id"] == "cb_setup1"
@@ -350,3 +361,59 @@ def test_legacy_state_files_with_a_phase_index_still_load(lab: Lab) -> None:
     p.write_text(json.dumps(st), encoding="utf-8")
     state, _ = orchestrator.load_state(lab, sid)
     assert state["phase"] == "confirm" and state["config"]["collab_id"] == sid
+
+
+def test_the_adaptive_protocol_uses_a_second_agent_only_where_needed(lab: Lab) -> None:
+    lab.register_dataset("iris", "sklearn:iris")
+    sid = lab.create_study(
+        "Adaptive",
+        "Does a tree model beat the majority baseline?",
+        "iris",
+        "accuracy",
+        governance_settings="managed",
+    )["study_id"]
+    agents = [
+        orchestrator.AgentSpec("alpha", "scripted", timeout_minutes=5),
+        orchestrator.AgentSpec("beta", "scripted", timeout_minutes=5),
+    ]
+    orchestrator.init_collaboration(lab, sid, agents, answer_schema={"type": "object"})
+    result = orchestrator.Coordinator(lab.root, sid, poll_seconds=0.3, log=lambda m: None).run()
+    assert result["status"] == "finished", result
+    status = orchestrator.status(lab, sid)
+    sessions = [(d["phase"], d["agent"], d["kind"]) for d in status["delegations"]]
+    # The lead investigates alone; the critic reviews the plans and the final candidate; software
+    # confirms and replicates; no revision round because nothing drew an objection.
+    assert sessions == [
+        ("explore", "alpha", "investigate"),
+        ("review", "beta", "critique"),
+        ("finalize", "alpha", "finalize"),
+        ("freeze_review", "beta", "final_review"),
+        ("report", "alpha", "report"),
+    ], sessions
+    state, _ = orchestrator.load_state(lab, sid)
+    assert [c.get("verdict") for c in state["confirmations"]] == ["supported"]
+    hyps = lab.list_hypotheses(sid)
+    assert len(hyps) == 1 and hyps[0]["status"] == "supported"
+    cand = lab._run(lab._hypothesis(hyps[0]["hypothesis_id"])["verdict"]["candidate_run"])
+    assert cand["actor"].startswith("coordinator")  # run exactly as registered, by software
+    rep = lab.replication_status(hyps[0]["hypothesis_id"])
+    assert rep["status"] == "replicated", rep
+    st = lab.study_status(sid)
+    assert {f["status"] for f in st["findings"]} == {"confirmed"}
+    assert result["holdout"]["status"] == "succeeded"
+    # The critic saw the software dossier.
+    critique = next(d for d in state["delegations"] if d["kind"] == "critique")
+    row = lab.ledger.query("SELECT * FROM tasks WHERE id = ?", (critique["task_id"],))[0]
+    assert "Software dossier" in json.dumps(row, default=str)
+
+
+def test_an_adaptive_collaboration_without_a_study_starts_with_the_leads_investigation(lab: Lab) -> None:
+    agents = [orchestrator.AgentSpec("lead", "scripted"), orchestrator.AgentSpec("critic", "scripted")]
+    orchestrator.init_collaboration(lab, None, agents, lead="lead", collab_id="cb_adapt1")
+    state, secret = orchestrator.load_state(lab, "cb_adapt1")
+    cfg, ident = state["config"], {a: v["identity"] for a, v in secret["agents"].items()}
+    assert state["phase"] == "explore" and cfg["protocol"] == "adaptive"
+    assert orchestrator.plan_phase(lab, cfg, ident, "explore") == [("lead", "investigate")]
+    assert "dataset_register" in orchestrator.build_prompt(lab, cfg, "lead", "investigate")
+    with pytest.raises(Exception, match="replicates in software"):
+        orchestrator.init_collaboration(lab, None, agents, collab_id="cb_adapt2", replication="agents")

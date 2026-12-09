@@ -1715,13 +1715,26 @@ class Lab:
                 a = np.asarray(orig["fold_scores"][s["metric"]], dtype=float)
                 b = np.asarray(r["fold_scores"][s["metric"]], dtype=float)
                 diff = float(np.nanmax(np.abs(a - b)))
+                if r["spec"].get("seed") == orig["spec"].get("seed"):
+                    note = (
+                        "Exact reproduction."
+                        if diff <= 1e-9
+                        else "Scores differ on the same seed and folds; the model or environment is not "
+                        "fully deterministic."
+                    )
+                else:
+                    note = (
+                        "Identical scores with another training seed: the model is deterministic, so this "
+                        "re-run is not evidence of robustness."
+                        if diff <= 1e-12
+                        else "Another training seed changed the scores (expected for a stochastic model); "
+                        "replication_status judges whether the verdict held."
+                    )
                 out["replication"] = {
                     "replicate_of": r["replicate_of"],
                     "max_fold_difference": diff,
                     "reproduced": diff <= 1e-9,
-                    "note": "Exact reproduction"
-                    if diff <= 1e-9
-                    else "Scores differ; the model or environment is not fully deterministic.",
+                    "note": note,
                 }
         return round_floats(out, 6)
 

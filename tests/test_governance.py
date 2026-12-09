@@ -155,7 +155,14 @@ def test_findings_need_independent_review_and_replication(team: dict[str, Any]) 
     rep = bob.reproduce_run(cand, seed=7)["run_id"]
     assert bob._run(rep)["evidence_class"] == "independent_seed_robustness"
     _fake_success(bob, rep, [0.97, 0.96])
-    assert alice.replication_status(hid)["replicated"]
+    # A random forest needs both checks: another training seed and a fresh partition.
+    state = alice.replication_status(hid)
+    assert state["status"] == "pending" and state["missing_checks"] == ["resample_robustness"]
+    assert status() == "reviewed, awaiting replication"
+    for run, scores in ((cand, [0.96, 0.97]), (ref, [0.90, 0.90])):
+        r = bob.reproduce_run(run, resample_seed=5)["run_id"]
+        _fake_success(bob, r, scores, splits_hash="resampled-5")
+    assert alice.replication_status(hid)["status"] == "replicated"
     assert status() == "confirmed"
 
 
@@ -271,10 +278,10 @@ def test_v2_labs_are_migrated_to_v3(tmp_path: Path) -> None:
 def test_resampled_replication_is_paired_with_the_reference_on_the_same_folds(team: dict[str, Any]) -> None:
     sid, alice, bob = team["sid"], team["labs"]["alice"], team["labs"]["bob"]
     ref = _baseline(team)
-    hid = alice.propose_hypothesis(sid, "A random forest beats the linear baseline", "r")["hypothesis_id"]
-    cand = alice.run_experiment(sid, "rf", model="random_forest", role="candidate", hypothesis_id=hid)[
-        "run_id"
-    ]
+    hid = alice.propose_hypothesis(sid, "Boosting beats the linear baseline", "r")["hypothesis_id"]
+    cand = alice.run_experiment(
+        sid, "hgb", model="hist_gradient_boosting", role="candidate", hypothesis_id=hid
+    )["run_id"]
     _fake_success(alice, cand, [0.97, 0.98])
     alice.conclude_hypothesis(hid, cand, ref, "better")
 
@@ -310,3 +317,62 @@ def test_a_replication_budget_keeps_replications_out_of_the_run_budget(offline_l
         lab.reproduce_run(run, resample_seed=4)
     with pytest.raises(Exception, match="Run budget exhausted"):
         lab.run_experiment(sid, "more", model="dummy")
+
+
+def _deterministic_claim(team: dict[str, Any]) -> tuple[str, str, str]:
+    sid, alice = team["sid"], team["labs"]["alice"]
+    ref = _baseline(team)
+    hid = alice.propose_hypothesis(sid, "Boosting beats the linear baseline", "r")["hypothesis_id"]
+    cand = alice.run_experiment(
+        sid, "hgb", model="hist_gradient_boosting", role="candidate", hypothesis_id=hid
+    )["run_id"]
+    _fake_success(alice, cand, [0.97, 0.98])
+    alice.conclude_hypothesis(hid, cand, ref, "better")
+    return hid, cand, ref
+
+
+def test_replication_can_contradict_a_supported_hypothesis(team: dict[str, Any]) -> None:
+    sid, alice, bob = team["sid"], team["labs"]["alice"], team["labs"]["bob"]
+    hid, cand, ref = _deterministic_claim(team)
+    assert alice._hypothesis(hid)["status"] == "supported"
+    f = alice.record_finding(sid, "Boosting beats linear models", [cand], [hid], "high")
+    bob.review_submit("finding", f["finding_id"], "approve", "Checked the paired test and the fold scores.")
+    # On a fresh partition the advantage disappears.
+    for run, scores in ((cand, [0.90, 0.91]), (ref, [0.91, 0.90])):
+        r = bob.reproduce_run(run, resample_seed=9)["run_id"]
+        _fake_success(bob, r, scores, splits_hash="resampled-9")
+    state = alice.replication_status(hid)
+    assert state["status"] == "contradicted" and not state["replicated"]
+    assert state["attempts"][0]["verdict"] != "supported" and not state["attempts"][0]["agrees"]
+    found = next(x for x in alice.study_status(sid)["findings"] if x["finding_id"] == f["finding_id"])
+    assert found["status"] == "contradicted by replication"
+
+
+def test_a_later_favourable_rerun_does_not_replace_the_designated_attempt(team: dict[str, Any]) -> None:
+    alice, bob = team["labs"]["alice"], team["labs"]["bob"]
+    hid, cand, ref = _deterministic_claim(team)
+    for seed, scores in ((9, [0.90, 0.91]), (10, [0.97, 0.98])):
+        for run, sc in ((cand, scores), (ref, [0.91, 0.90])):
+            r = bob.reproduce_run(run, resample_seed=seed)["run_id"]
+            _fake_success(bob, r, sc, splits_hash=f"resampled-{seed}")
+    state = alice.replication_status(hid)
+    assert state["status"] == "contradicted"
+    assert [a["designated"] for a in state["attempts"]] == [True, False]
+
+
+def test_reruns_that_cannot_fail_are_not_replication(team: dict[str, Any]) -> None:
+    alice, bob = team["labs"]["alice"], team["labs"]["bob"]
+    hid, cand, _ref = _deterministic_claim(team)
+    plan = alice.replication_status(hid)
+    assert plan["required_checks"] == ["resample_robustness"]
+    assert [x["check"] for x in plan["not_available"]] == ["seed_robustness"]
+    # An exact rerun is a reproducibility check, reported separately.
+    exact = bob.reproduce_run(cand)["run_id"]
+    _fake_success(bob, exact, [0.97, 0.98])
+    # A deterministic model refitted with another seed gives the same scores: not informative.
+    seeded = bob.reproduce_run(cand, seed=99)["run_id"]
+    _fake_success(bob, seeded, [0.97, 0.98])
+    state = alice.replication_status(hid)
+    assert state["status"] == "pending" and not state["replicated"]
+    assert state["reproducibility"][0]["reproduced"]
+    assert [a["informative"] for a in state["attempts"]] == [False]

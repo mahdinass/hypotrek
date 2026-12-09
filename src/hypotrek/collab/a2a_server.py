@@ -65,6 +65,10 @@ TASK_KINDS = {
     "setup": "Register the data and create the team's managed study.",
     "revise": "Withdraw or revise own hypotheses that drew objections.",
     "report": "Write the team's structured final answer after the confirmatory evaluation.",
+    "investigate": "As the primary researcher: explore, then pre-register the confirmatory hypotheses.",
+    "critique": "As an independent methodologist: assess the risks, then review the registered plans.",
+    "final_review": "Review the findings and the final-candidate freeze against the replication results.",
+    "refinalize": "Answer an objection to the final-candidate freeze, once.",
 }
 
 # A runner executes one task: (task payload, cancel event) -> (answer dict or None, usage dict, error).
@@ -256,7 +260,14 @@ def cli_runner(agent: Any, workroot: Path) -> Runner:
         wd = workroot / f"{payload.get('task_id') or 'task'}"
         lab = Path(payload["lab"]) if payload.get("lab") else None
         out = adapters.run_cli_agent(
-            cfg, payload["prompt"], wd, lab, cancel, schema=payload.get("answer_schema")
+            cfg,
+            payload["prompt"],
+            wd,
+            lab,
+            cancel,
+            schema=payload.get("answer_schema"),
+            session_key=payload.get("session_key"),
+            session_root=workroot / "sessions",
         )
         usage = dict(out.usage)
         usage.update(

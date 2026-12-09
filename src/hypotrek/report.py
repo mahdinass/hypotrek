@@ -327,11 +327,15 @@ def _collaboration(lab: Any, s: dict[str, Any]) -> list[str]:
         for h in concluded:
             rep = governance.replication_state(lab, h["id"])
             attempts = (
-                "; ".join(f"`{a['run_id']}` by {a['actor']}: {a['verdict']}" for a in rep["attempts"])
+                "; ".join(
+                    f"`{a['run_id']}` {a.get('check', '')} by {a['actor']}: "
+                    + (a["verdict"] or "not informative")
+                    for a in rep["attempts"]
+                )
                 or "none"
             )
-            rows.append([f"`{h['id']}`", "yes" if rep["replicated"] else "no", attempts])
-        L.append(_table(["Hypothesis", "Independently replicated", "Attempts"], rows))
+            rows.append([f"`{h['id']}`", rep.get("status", "yes" if rep["replicated"] else "no"), attempts])
+        L.append(_table(["Hypothesis", "Replication", "Attempts"], rows))
         L.append("")
     freezes = q("SELECT * FROM freezes WHERE study_id = ? ORDER BY created", (sid,))
     L.append("### Final candidate")

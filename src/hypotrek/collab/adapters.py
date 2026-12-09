@@ -112,8 +112,14 @@ def hypotrek_mcp_server(lab_root: Path, token: str | None, home: Path | None = N
 
 
 def claude_command(
-    cfg: AgentConfig, workdir: Path, prompt: str, lab_root: Path | None, schema: dict[str, Any] | None = None
+    cfg: AgentConfig,
+    workdir: Path,
+    prompt: str,
+    lab_root: Path | None,
+    schema: dict[str, Any] | None = None,
+    session: dict[str, Any] | None = None,
 ) -> list[str]:
+    """``session``: {"id": uuid, "resume": bool} to start or continue a persistent session."""
     exe = shutil.which("claude") or "claude"
     cmd = [
         exe,
@@ -127,10 +133,15 @@ def claude_command(
         "--setting-sources",
         "project",
         "--strict-mcp-config",
-        "--no-session-persistence",
         "--permission-mode",
         "dontAsk",
     ]
+    if session is None:
+        cmd.append("--no-session-persistence")
+    elif session.get("resume"):
+        cmd += ["--resume", session["id"]]
+    else:
+        cmd += ["--session-id", session["id"]]
     if cfg.model:
         cmd += ["--model", cfg.model]
     mcp_file = workdir / "mcp.json"
@@ -152,22 +163,25 @@ def codex_command(
     lab_root: Path | None,
     schema: dict[str, Any] | None = None,
     cwd: Path | None = None,
+    session: dict[str, Any] | None = None,
 ) -> list[str]:
+    """``session``: {"id": thread id, "resume": True} continues a recorded session; {"resume": False}
+    starts one that is kept (not ephemeral). ``codex exec resume`` takes no -C or -s: the working
+    folder is the process's, and the sandbox is set through configuration."""
     exe = shutil.which("codex") or "codex"
     (workdir / "schema.json").write_text(json.dumps(schema or ANSWER_SCHEMA, indent=2), encoding="utf-8")
-    cmd = [
-        exe,
-        "exec",
+    resume = bool(session and session.get("resume"))
+    cmd = [exe, "exec", *(["resume", session["id"]] if resume and session else [])]
+    cmd += [
         "--ignore-user-config",
         "--skip-git-repo-check",
-        "--ephemeral",
+        *([] if session else ["--ephemeral"]),
         "--json",
         "--output-schema",
         str(workdir / "schema.json"),
         "-o",
         str(workdir / "answer_raw.txt"),
-        "-C",
-        str(cwd or workdir),
+        *([] if resume else ["-C", str(cwd or workdir)]),
         "-c",
         'approval_policy="never"',
         "-c",
@@ -185,7 +199,8 @@ def codex_command(
     if cfg.mode == "restricted":
         assert lab_root is not None
         srv = hypotrek_mcp_server(lab_root, cfg.token)
-        cmd += ["-s", "read-only", "--disable", "shell_tool", "--disable", "unified_exec"]
+        cmd += ["-c", 'sandbox_mode="read-only"'] if resume else ["-s", "read-only"]
+        cmd += ["--disable", "shell_tool", "--disable", "unified_exec"]
         cmd += ["-c", f"mcp_servers.hypotrek.command={json.dumps(srv['command'])}"]
         cmd += ["-c", f"mcp_servers.hypotrek.args={json.dumps(srv['args'])}"]
         env = ", ".join(f"{k} = {json.dumps(v)}" for k, v in srv["env"].items())
@@ -195,9 +210,23 @@ def codex_command(
         # Without required=true the first turn can start before the server is up.
         cmd += ["-c", "mcp_servers.hypotrek.required=true"]
     else:
-        cmd += ["-s", "workspace-write"]
+        cmd += ["-c", 'sandbox_mode="workspace-write"'] if resume else ["-s", "workspace-write"]
     cmd.append("-")  # prompt on stdin
     return cmd
+
+
+def _session_id(transcript: Path, kind: str) -> str | None:
+    """The CLI's own session id, from its first events."""
+    for line in transcript.read_text(encoding="utf-8", errors="replace").splitlines()[:50]:
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if kind == "claude" and ev.get("session_id"):
+            return str(ev["session_id"])
+        if kind == "codex" and ev.get("type") == "thread.started" and ev.get("thread_id"):
+            return str(ev["thread_id"])
+    return None
 
 
 def parse_claude(transcript: Path) -> tuple[dict[str, Any] | None, dict[str, Any], bool]:
@@ -287,23 +316,43 @@ def run_cli_agent(
     cancel: threading.Event | None = None,
     cwd: Path | None = None,
     schema: dict[str, Any] | None = None,
+    session_key: str | None = None,
+    session_root: Path | None = None,
 ) -> TaskOutcome:
     """Run one headless agent session to completion, timeout or cancellation.
 
     ``workdir`` holds the session's prompt, transcript and logs; the agent runs in ``cwd`` (default:
     ``workdir``), which agents of a team in ``shell`` mode can share. ``schema`` replaces the
     default answer schema.
+
+    With ``session_key`` the CLI session persists: the first task under a key starts it, later
+    tasks resume it, so the agent keeps its own context instead of rebuilding it from the lab. The
+    session runs in one fixed folder (``session_root/<key>`` unless ``cwd`` is given), because both
+    CLIs file their sessions by working folder.
     """
     workdir.mkdir(parents=True, exist_ok=True)
     (workdir / "prompt.md").write_text(prompt, encoding="utf-8")
+    session: dict[str, Any] | None = None
+    marker: Path | None = None
+    if session_key:
+        sdir = (session_root or workdir.parent / "sessions") / session_key
+        sdir.mkdir(parents=True, exist_ok=True)
+        cwd = cwd or sdir
+        marker = sdir / f"{cfg.kind}-session.json"
+        if marker.exists():
+            session = {**json.loads(marker.read_text(encoding="utf-8")), "resume": True}
+        else:
+            import uuid
+
+            session = {"id": str(uuid.uuid4()) if cfg.kind == "claude" else None, "resume": False}
     env = dict(os.environ)
     for k in ("HYPOTREK_LAB", "HYPOTREK_AGENT_TOKEN", "HYPOTREK_ACTOR"):
         env.pop(k, None)
     env.update(cfg.extra_env)
     if cfg.kind == "claude":
-        cmd, stdin = claude_command(cfg, workdir, prompt, lab_root, schema), subprocess.DEVNULL
+        cmd, stdin = claude_command(cfg, workdir, prompt, lab_root, schema, session), subprocess.DEVNULL
     elif cfg.kind == "codex":
-        cmd, stdin = codex_command(cfg, workdir, lab_root, schema, cwd), subprocess.PIPE
+        cmd, stdin = codex_command(cfg, workdir, lab_root, schema, cwd, session), subprocess.PIPE
     else:
         raise ValueError(f"Unknown agent kind '{cfg.kind}'")
     transcript = workdir / "transcript.jsonl"
@@ -342,6 +391,12 @@ def run_cli_agent(
     else:
         answer, usage, limited = parse_codex(transcript, workdir / "answer_raw.txt", cfg.model)
     usage["wall_seconds"] = round(wall, 1)
+    if marker is not None and session is not None and not session["resume"]:
+        sid = _session_id(transcript, cfg.kind) or session.get("id")
+        if sid and answer is not None:
+            marker.write_text(json.dumps({"id": sid}), encoding="utf-8")
+    if session is not None:
+        usage["session"] = {"resumed": session["resume"]}
     return TaskOutcome(
         answer=answer,
         usage=usage,

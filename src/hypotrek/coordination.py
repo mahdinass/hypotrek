@@ -337,3 +337,75 @@ def overlap(
             "Word overlap only. Similar hypotheses can be scientifically distinct; read them before deciding."
         )
     return out
+
+
+def dossier(lab: Any, study_id: str, stage: str = "plans") -> str:
+    """A compact, deterministic account of a study's methodological risks, for a critic.
+
+    Software assembles what software can establish: how the data were registered and what the
+    registration checks flagged, the audit's issues, what each confirmatory hypothesis commits to,
+    and (at the ``final`` stage) what the replication checks found. It makes no judgment that needs
+    reasoning; deciding whether a flag matters is the critic's job.
+    """
+    from hypotrek import audit
+
+    s = lab._study(study_id)
+    ds = lab._dataset(s["dataset_id"])
+    metric = s["metric"]
+    L = [f"## Software dossier for study {study_id} ({stage})", ""]
+    L.append(
+        f"Data: {ds['name']}, {ds['n_dev']} development rows, target `{ds['target']}` ({ds['task']}), "
+        f"metric {metric}. Registered identifier columns: {ds['id_columns'] or 'none'}; group column: "
+        f"{ds['group_column'] or 'none'}; time column: {ds['time_column'] or 'none'}."
+    )
+    split = ds.get("split") or {}
+    if split:
+        L.append(f"Cross-validation: {split.get('cv')}; holdout: {split.get('holdout')}.")
+    flags = [w for w in ds.get("warnings") or [] if w.get("severity") in ("high", "medium")]
+    if flags:
+        L.append("Registration checks flagged:")
+        L += [f"- [{w['severity']}] {w['type']}: {_short(w.get('detail'), 240)}" for w in flags[:10]]
+    try:
+        issues = audit.study_audit(lab, study_id, bootstrap=False)["issues"]
+    except Exception as e:  # an audit failure must not stop the review
+        issues = [{"severity": "low", "type": "audit_unavailable", "detail": str(e)}]
+    issues = [i for i in issues if i["severity"] in ("high", "medium")]
+    if issues:
+        L.append("Study audit:")
+        L += [f"- [{i['severity']}] {i['type']}: {_short(i['detail'], 240)}" for i in issues[:10]]
+    runs = lab.ledger.query("SELECT id, status FROM runs WHERE study_id = ?", (study_id,))
+    L.append(f"Runs launched: {len(runs)} ({sum(r['status'] == 'succeeded' for r in runs)} succeeded).")
+    hyps = [h for h in lab.list_hypotheses(study_id) if h["kind"] == "confirmatory"]
+    if hyps:
+        L.append("Confirmatory hypotheses:")
+    for h in hyps:
+        b = h.get("binding") or {}
+        cand = b.get("candidate") or {}
+        what = cand.get("model") or ("custom code" if cand.get("code") or cand.get("code_path") else "?")
+        feats = cand.get("features") or cand.get("drop_features") or cand.get("derived_features")
+        p = h.get("prediction") or {}
+        line = (
+            f"- {h['hypothesis_id']} by {h['actor']} [{h['status']}, review {h['review_status']}]: "
+            f"{_short(h['statement'], 200)} Candidate: {what}"
+            + (f", features {_short(str(feats), 160)}" if feats else "")
+            + f"; reference {b.get('reference_run')}; expects {p.get('expect')} "
+            f"(minimum effect {p.get('min_effect')})."
+        )
+        L.append(line)
+        if stage == "final" and h["status"] in ("supported", "refuted", "inconclusive"):
+            rep = governance.replication_state(lab, h["hypothesis_id"])
+            checks = ", ".join(
+                f"{a['check']}: {a['verdict'] or 'not informative'}"
+                for a in rep["attempts"]
+                if a.get("designated")
+            )
+            L.append(
+                f"  Verdict {h['status']}; replication {rep['status']}" + (f" ({checks})" if checks else "")
+            )
+    if stage == "final":
+        fz = lab.ledger.query(
+            "SELECT id, run_id, status FROM freezes WHERE study_id = ? ORDER BY created", (study_id,)
+        )
+        for f in fz:
+            L.append(f"Freeze {f['id']} of run {f['run_id']}: {f['status']}.")
+    return "\n".join(L)

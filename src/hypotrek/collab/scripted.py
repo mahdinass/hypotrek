@@ -61,6 +61,14 @@ def run_task(payload: dict[str, Any], cancel: threading.Event, token: str | None
     index = int(payload.get("agent_index", 0))
     key = f"{payload.get('task_id', kind)}"
 
+    # The adaptive protocol's tasks map onto the same scripted behaviour.
+    if kind in ("critique", "final_review"):
+        kind = "review"
+    if kind == "investigate":
+        kind = "explore"
+    if kind == "refinalize":
+        kind = "finalize"
+
     if kind == "explore":
         base = lab.run_experiment(sid, f"{me} baseline", **BASELINE, idempotency_key=f"{key}:base")
         rid = base.get("run_id") or base.get("duplicate_of")
@@ -170,6 +178,26 @@ def run_task(payload: dict[str, Any], cancel: threading.Event, token: str | None
 
     if kind == "finalize":
         run_task({**payload, "kind": "review"}, cancel, token)  # findings waiting for this agent first
+        # Concluded hypotheses of this agent without a finding (the coordinator ran the test).
+        cited = {
+            x
+            for f in lab.ledger.query("SELECT evidence FROM findings WHERE study_id = ?", (sid,))
+            for x in (f["evidence"] or {}).get("hypotheses", [])
+        }
+        for h in lab.list_hypotheses(sid):
+            if (
+                h["actor"] == me
+                and h["status"] in ("supported", "refuted", "inconclusive")
+                and (h["hypothesis_id"] not in cited)
+            ):
+                v = lab._hypothesis(h["hypothesis_id"])["verdict"]
+                lab.record_finding(
+                    sid,
+                    f"{h['statement']} Verdict: {h['status']}.",
+                    evidence_runs=[v["candidate_run"]],
+                    evidence_hypotheses=[h["hypothesis_id"]],
+                    idempotency_key=f"{key}:f:{h['hypothesis_id']}",
+                )
         best, score = None, None
         metric = lab._study(sid)["metric"]
         for h in lab.list_hypotheses(sid):
