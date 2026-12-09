@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.3.0] - unreleased
+## [0.3.0] - 2026-12-09
 
 This release lets several independent agents work on one study under managed governance, and
 reports what that was found to be worth. In a pre-registered 2 × 2 benchmark (one agent or a team
