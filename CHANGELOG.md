@@ -6,6 +6,41 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - unreleased
+
+This release lets several independent agents work on one study under managed governance, and
+reports what that was found to be worth. In a pre-registered 2 × 2 benchmark (one agent or a team
+of two, with or without HypoTrek; Claude Code and Codex; 32 cells), no arm was detectably better
+than any other, and teams used about five times the agent sessions. Single-agent use remains the
+default; collaboration is offered for independent review and accountability.
+[docs/validation.md](docs/validation.md) has the full results, including the pilots.
+
+### Added
+
+- Collaborative studies (`hypotrek collab start|resume|status|cancel`, extra `a2a`): a
+  deterministic coordinator delegates tasks to agents over A2A (Agent2Agent 1.0, loopback,
+  bearer-token authenticated), each agent behind its own endpoint driving the Claude Code or
+  Codex CLI. An adaptive protocol (the default) uses a second agent only where judgement is
+  needed: a lead investigates, a critic reviews with a deterministic risk dossier, and revision
+  rounds happen only after an objection. The coordinator confirms approved hypotheses, runs the
+  replication checks and evaluates the holdout itself. Lead sessions can persist across tasks.
+- Agent identities and tokens (`hypotrek agents add|list|revoke`), with capabilities.
+- Managed governance: pre-registered candidates bound by fingerprint, independent review before a
+  confirmatory run, no self-review, findings confirmed only after independent replication, an
+  approved freeze before the single holdout evaluation, and a shared task board.
+- Replication planned per hypothesis: resample robustness and seed robustness, which can
+  contradict a verdict, kept apart from exact reruns, which only show reproducibility. The first
+  informative attempt by a non-author is the designated one. Findings can be "contradicted by
+  replication".
+- Collaboration benchmark (`benchmarks/collab_benchmark`): protocol, harness, calibration,
+  analysis, and the Stage 1, Stage 2 and Stage 3 records. Two harder task families in the agent
+  benchmark (`loan_default_v3`, `patient_response_v3`) with several post-outcome columns.
+
+### Fixed
+
+- Concurrency: budgets, deduplication and hypothesis state changes are admitted in single
+  transactions, with idempotency keys, so agents acting at the same time cannot overrun them.
+
 ## [0.2.0] - 2026-12-09
 
 This release adds the first controlled evidence about whether HypoTrek helps. In a pre-registered

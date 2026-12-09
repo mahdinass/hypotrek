@@ -1,0 +1,36 @@
+contrast,resource,n_units,geometric_mean_ratio,min,max
+"team, no HypoTrek (B - A)",agent_sessions,8,5.214780210941965,5.0,7.0
+"team, no HypoTrek (B - A)",input_tokens,8,4.951514253323909,4.0988302765317135,6.602543742936034
+"team, no HypoTrek (B - A)",cached_input_tokens,8,4.872600586024853,3.9443522421747934,6.80386983289358
+"team, no HypoTrek (B - A)",output_tokens,8,4.7261099409246565,2.8562244301578024,6.73469387755102
+"team, no HypoTrek (B - A)",list_price_usd_estimate,4,7.932564840171319,5.771613325939551,10.712916351705616
+"team, no HypoTrek (B - A)",agent_minutes,8,2.5330945945119656,2.206265845708076,2.8327727054300817
+"team, no HypoTrek (B - A)",wall_minutes,8,2.5935964113039884,2.239224918507787,2.9221528111484862
+"team, with HypoTrek (D - C)",agent_sessions,8,5.334990673666739,5.0,7.0
+"team, with HypoTrek (D - C)",input_tokens,8,2.490780536978856,1.1225146100937056,4.6259748717914135
+"team, with HypoTrek (D - C)",cached_input_tokens,8,2.3520604363835225,1.037650198226799,4.348327868852459
+"team, with HypoTrek (D - C)",output_tokens,8,3.249138309120712,1.6541272741717645,6.183948968995698
+"team, with HypoTrek (D - C)",list_price_usd_estimate,4,5.799529036337967,4.80937516362975,6.656094201285907
+"team, with HypoTrek (D - C)",agent_minutes,8,1.6684944178880317,1.4708930204206032,2.0802919708029197
+"team, with HypoTrek (D - C)",wall_minutes,8,2.097741456500475,1.9177080158488267,2.772038180797305
+"HypoTrek, one agent (C - A)",agent_sessions,8,1.0,1.0,1.0
+"HypoTrek, one agent (C - A)",input_tokens,8,5.065622336228085,2.1214010820002493,16.152074805663
+"HypoTrek, one agent (C - A)",cached_input_tokens,8,5.439020907574946,2.2354148343594256,17.37698741992233
+"HypoTrek, one agent (C - A)",output_tokens,8,1.479002640269758,0.9196164602477027,3.0147019513499065
+"HypoTrek, one agent (C - A)",list_price_usd_estimate,4,3.3027755290891077,2.0374297446124645,4.809849559042324
+"HypoTrek, one agent (C - A)",agent_minutes,8,1.1215388020496626,0.8557398515931908,1.7442849548112709
+"HypoTrek, one agent (C - A)",wall_minutes,8,1.1215388020496626,0.8557398515931908,1.7442849548112709
+"HypoTrek, team (D - B)",agent_sessions,8,1.023051875220463,0.7142857142857143,1.4
+"HypoTrek, team (D - B)",input_tokens,8,2.548180794247407,1.4863283728825942,4.877345552022941
+"HypoTrek, team (D - B)",cached_input_tokens,8,2.6254780508916067,1.4286452947259565,5.148509059404838
+"HypoTrek, team (D - B)",output_tokens,8,1.0167948265822537,0.6296626184085411,1.7041538776345406
+"HypoTrek, team (D - B)",list_price_usd_estimate,4,2.414672047111195,1.265885391374622,4.226377839693532
+"HypoTrek, team (D - B)",agent_minutes,8,0.7387332611734618,0.5253056927686452,1.0736373748609567
+"HypoTrek, team (D - B)",wall_minutes,8,0.907118173775767,0.6193594760801854,1.3797017582906745
+full system vs one agent with a shell (D - A),agent_sessions,8,5.334990673666739,5.0,7.0
+full system vs one agent with a shell (D - A),input_tokens,8,12.617353522762274,9.377188642657705,19.991411617738912
+full system vs one agent with a shell (D - A),cached_input_tokens,8,12.792905889369825,9.121069436334498,21.13782442843252
+full system vs one agent with a shell (D - A),output_tokens,8,4.805484137791151,3.4665041216765355,5.985068198133525
+full system vs one agent with a shell (D - A),list_price_usd_estimate,4,19.154542581458774,13.56132430864245,24.3930186600308
+full system vs one agent with a shell (D - A),agent_minutes,8,1.8712812306646922,1.415757311217809,2.6693782684485763
+full system vs one agent with a shell (D - A),wall_minutes,8,2.352698440133457,1.689061934081854,3.601975595583963

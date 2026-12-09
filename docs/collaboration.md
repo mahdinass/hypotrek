@@ -7,6 +7,12 @@ run one and what is guaranteed. The design and the evidence behind it are in
 [design/v0.3-design.md](design/v0.3-design.md); the measured effect of collaboration is in
 [validation.md](validation.md).
 
+**What it is worth.** In HypoTrek's pre-registered benchmark (32 cells, Claude Code and Codex),
+a team of two was not detectably better than one agent, with or without HypoTrek, and used about
+five times the agent sessions ([results](../benchmarks/collab_benchmark/results/stage3.md)). Use a
+collaborative study when independent review, a separation of duties or an auditable record of
+who decided what has value of its own, not to get a better model.
+
 Single-agent use is unchanged: an agent connected over MCP works exactly as in 0.2, and nothing
 on this page is needed for it.
 

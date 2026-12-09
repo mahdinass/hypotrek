@@ -1,9 +1,41 @@
 # Validation
 
-This page records what has been demonstrated with real executions, and what has not. The 0.2.0
-additions, a controlled benchmark and a GPU validation, come first; the 0.1.0 record follows. Every number below comes from a run that HypoTrek executed and scored; none was typed in by an
+This page records what has been demonstrated with real executions, and what has not. The 0.3.0
+collaboration study comes first, then the 0.2.0 controlled benchmark and GPU validation, then the
+0.1.0 record. Every number below comes from a run that HypoTrek executed and scored; none was typed in by an
 agent. The labs themselves stayed on the machine that ran them, so the run ids are for traceability
 of this record rather than something you can open.
+
+## Collaboration benchmark: one agent or a team, with and without HypoTrek (0.3.0)
+
+A staged study of HypoTrek's collaborative mode, with every stage recorded, negative findings
+included ([protocol](../benchmarks/collab_benchmark/PROTOCOL.md)).
+
+- **Stage 1** ([record](../benchmarks/collab_benchmark/results/stage1/README.md)): one real
+  Claude Code + Codex study over A2A, to check that collaboration works end to end. It did, after
+  it exposed a gap in the coordinator's protocol, which was fixed.
+- **Stage 2** ([pilot](../benchmarks/collab_benchmark/results/stage2-pilot.md)): the four arms
+  once per model on the v0.2.0 building-energy task. The task had a ceiling, and the original
+  protocol (every agent in every phase) cost 2 to 7 times one agent's resources for no visible
+  benefit. The protocol was redesigned to be adaptive, replication was redesigned so that it can
+  contradict a verdict, and the tasks were made harder, all before Stage 3.
+- **Stage 3** ([results](../benchmarks/collab_benchmark/results/stage3.md)): a pre-registered,
+  estimation-focused 2 × 2 benchmark (one agent or a team of two; with or without HypoTrek) in two
+  model blocks, on two task families with two instances each: 32 cells, 107 agent sessions. Each
+  family contained a post-outcome column that HypoTrek's software checks do not flag.
+
+**Result.** No arm was detectably better than any other, on predictive performance or on any
+validity outcome. Every cell, single agents included, excluded every post-outcome column; mean
+regret differed between arms by at most 0.0025 AUC, with every 95% interval including zero. Teams
+used about 5 times the agent sessions and 2.5 to 5 times the tokens. The only hints, with
+intervals touching zero, were fewer false discoveries in the HypoTrek arms and a more accurate
+performance estimate for one agent with HypoTrek. Replication checks contradicted 6 of 24
+verdicts in the HypoTrek team, all on the small, noisy patient task; none changed a final model.
+
+**What follows.** Where one agent already gets the method right, a second agent and a governance
+layer only add cost. HypoTrek keeps single-agent use as the default and offers collaboration for
+independent review and accountability, with this result stated next to it. Finding conditions in
+which a team helps needs tasks on which single agents demonstrably fail; that is future work.
 
 ## Controlled benchmark: Claude Code and Codex, with and without HypoTrek (0.2.0)
 

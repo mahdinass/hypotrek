@@ -1,0 +1,271 @@
+outcome,contrast,subset,n_units,mean,ci_low,ci_high,first_lower,first_higher,ties
+regret_z,"team, no HypoTrek (B - A)",all,8,0.06595052548936725,-0.6989874349212566,0.8870775055085586,5,3,0
+regret_z,"team, no HypoTrek (B - A)",block claude,4,-0.3247832539908897,-1.2674676235500568,0.5540291640979946,3,1,0
+regret_z,"team, no HypoTrek (B - A)",block codex,4,0.4566843049696242,-0.6752203381591115,1.58858894809836,2,2,0
+regret_z,"team, no HypoTrek (B - A)",family loan_default_v3,4,0.2827350843623968,-0.5214150989418398,1.5873700850971746,3,1,0
+regret_z,"team, no HypoTrek (B - A)",family patient_response_v3,4,-0.1508340333836623,-1.2013630675328981,0.8996950007655733,2,2,0
+regret_z,"team, with HypoTrek (D - C)",all,8,0.40278150047936373,-0.2048462538513782,0.9941927294166033,3,5,0
+regret_z,"team, with HypoTrek (D - C)",block claude,4,0.5137262157151044,-0.14865795664915582,1.1761103880793646,1,3,0
+regret_z,"team, with HypoTrek (D - C)",block codex,4,0.2918367852436231,-0.6812863658888899,1.2649599363761361,2,2,0
+regret_z,"team, with HypoTrek (D - C)",family loan_default_v3,4,0.5581509898634902,-0.14865795664915582,1.2649599363761361,1,3,0
+regret_z,"team, with HypoTrek (D - C)",family patient_response_v3,4,0.24741201109523736,-0.6812863658888899,1.1761103880793646,2,2,0
+regret_z,"HypoTrek, one agent (C - A)",all,8,0.05071206613388829,-0.8170749495337044,1.1055162012453204,4,4,0
+regret_z,"HypoTrek, one agent (C - A)",block claude,4,-0.5543309858447766,-1.1188615919340765,-0.09629644611425225,3,1,0
+regret_z,"HypoTrek, one agent (C - A)",block codex,4,0.6557551181125532,-0.932231008288576,2.458450555403277,1,3,0
+regret_z,"HypoTrek, one agent (C - A)",family loan_default_v3,4,-0.2904109525628249,-1.1190656335421578,0.46420742964649364,2,2,0
+regret_z,"HypoTrek, one agent (C - A)",family patient_response_v3,4,0.3918350848306015,-0.9813340615117371,2.320923024980938,2,2,0
+regret_z,"HypoTrek, team (D - B)",all,8,0.3875430411238848,-0.09623382291683963,0.9564299117952171,4,4,0
+regret_z,"HypoTrek, team (D - B)",block claude,4,0.2841784838612175,-0.31879789364356265,1.0147023044119827,2,2,0
+regret_z,"HypoTrek, team (D - B)",block codex,4,0.49090759838655207,-0.04567376769708931,1.4237574709421135,2,2,0
+regret_z,"HypoTrek, team (D - B)",family loan_default_v3,4,-0.014995047061731548,-0.3614704638587933,0.2423541088757024,2,2,0
+regret_z,"HypoTrek, team (D - B)",family patient_response_v3,4,0.7900811293095011,-0.0485190811102143,1.6286813397292166,2,2,0
+regret_z,full system vs one agent with a shell (D - A),all,8,0.453493566613252,-0.4116503425402646,1.4217730024812683,4,4,0
+regret_z,full system vs one agent with a shell (D - A),block claude,4,-0.040604770129672174,-0.6664159299957091,0.5776668819076305,2,2,0
+regret_z,full system vs one agent with a shell (D - A),block codex,4,0.9475919033561763,-0.6404837369919723,2.535667543704325,2,2,0
+regret_z,full system vs one agent with a shell (D - A),family loan_default_v3,4,0.26774003730066526,-0.7108815472936604,1.5777509500838796,2,2,0
+regret_z,full system vs one agent with a shell (D - A),family patient_response_v3,4,0.6392470959258388,-0.5654340911067355,2.0362932658962913,2,2,0
+regret_z,interaction ((D - C) - (B - A)),all,8,0.3368309749899965,-0.45680731947282605,1.2298606725829835,4,4,0
+regret_z,interaction ((D - C) - (B - A)),block claude,4,0.838509469705994,0.04908468932049376,2.1021341748533713,1,3,0
+regret_z,interaction ((D - C) - (B - A)),block codex,4,-0.1648475197260011,-1.0589533473076564,1.0465674065185864,3,1,0
+regret_z,interaction ((D - C) - (B - A)),family loan_default_v3,4,0.27541590550109335,-0.5076870377440392,1.2216814083758682,2,2,0
+regret_z,interaction ((D - C) - (B - A)),family patient_response_v3,4,0.39824604447889966,-0.8985882107453869,1.977761716314904,2,2,0
+regret,"team, no HypoTrek (B - A)",all,8,0.0007135611254959484,-0.003358354453725595,0.0057917436926638345,5,3,0
+regret,"team, no HypoTrek (B - A)",block claude,4,-0.0016985612395201966,-0.005065079111553961,0.0018348914458046484,3,1,0
+regret,"team, no HypoTrek (B - A)",block codex,4,0.0031256834905120934,-0.0036373064309675462,0.01139496190685571,2,2,0
+regret,"team, no HypoTrek (B - A)",family loan_default_v3,4,0.0020215344401481317,-0.0037280784678746515,0.011349575888402158,3,1,0
+regret,"team, no HypoTrek (B - A)",family patient_response_v3,4,-0.0005944121891562348,-0.0047343748285725296,0.00354555045026006,2,2,0
+regret,"team, with HypoTrek (D - C)",all,8,0.0024828737332632106,-0.000877648018831716,0.005924630213576262,3,5,0
+regret,"team, with HypoTrek (D - C)",block claude,4,0.0017859825144226904,-0.0017154811445219964,0.0046348581602231875,1,3,0
+regret,"team, with HypoTrek (D - C)",block codex,4,0.0031797649521037308,-0.002684837838687504,0.009044367742894965,2,2,0
+regret,"team, with HypoTrek (D - C)",family loan_default_v3,4,0.003990737305758579,-0.0010628931313778067,0.009044367742894965,1,3,0
+regret,"team, with HypoTrek (D - C)",family patient_response_v3,4,0.0009750101607678419,-0.002684837838687504,0.0046348581602231875,2,2,0
+regret,"HypoTrek, one agent (C - A)",all,8,-0.00026612925355744277,-0.004780306518771445,0.004438008885192614,4,4,0
+regret,"HypoTrek, one agent (C - A)",block claude,4,-0.0025317101871611403,-0.00440925004327572,-0.0006885122966710233,3,1,0
+regret,"HypoTrek, one agent (C - A)",block codex,4,0.0019994516800462547,-0.006665381106413598,0.009688350459027828,1,3,0
+regret,"HypoTrek, one agent (C - A)",family loan_default_v3,4,-0.002076416316446561,-0.008001234526989365,0.0033190479650562765,2,2,0
+regret,"HypoTrek, one agent (C - A)",family patient_response_v3,4,0.0015441578093316755,-0.003867276600056452,0.00914637701580856,2,2,0
+regret,"HypoTrek, team (D - B)",all,8,0.0015031833542098194,-0.0007279094297338247,0.003858237668201298,4,4,0
+regret,"HypoTrek, team (D - B)",block claude,4,0.0009528335667817467,-0.0022793807952786738,0.003998775373016933,2,2,0
+regret,"HypoTrek, team (D - B)",block codex,4,0.002053533141637892,-0.0001900680095190399,0.005605757109570675,2,2,0
+regret,"HypoTrek, team (D - B)",family loan_default_v3,4,-0.00010721345083611333,-0.002584486440495165,0.0017328135236859277,2,2,0
+regret,"HypoTrek, team (D - B)",family patient_response_v3,4,0.003113580159255752,-0.00019120574164593895,0.006418366060157443,2,2,0
+regret,full system vs one agent with a shell (D - A),all,8,0.002216744479705768,-0.0025011877900354565,0.007477360696993081,4,4,0
+regret,full system vs one agent with a shell (D - A),block claude,4,-0.0007457276727384499,-0.004764823428219878,0.0025671305090462226,2,2,0
+regret,full system vs one agent with a shell (D - A),block codex,4,0.0051792166321499855,-0.0032524463930154734,0.013610879657315444,2,2,0
+regret,full system vs one agent with a shell (D - A),family loan_default_v3,4,0.0019143209893120183,-0.005082749224280758,0.011280799801565738,2,2,0
+regret,full system vs one agent with a shell (D - A),family patient_response_v3,4,0.0025191679700995173,-0.0022282830232578377,0.008024697813833165,2,2,0
+regret,interaction ((D - C) - (B - A)),all,8,0.0017693126077672622,-0.0021638072238926113,0.006241381168362689,4,4,0
+regret,interaction ((D - C) - (B - A)),block claude,4,0.003484543753942887,0.0001262316828634924,0.008408025416292653,1,3,0
+regret,interaction ((D - C) - (B - A)),block codex,4,5.40814615916374e-05,-0.0054205331490984054,0.007551784599669764,3,1,0
+regret,interaction ((D - C) - (B - A)),family loan_default_v3,4,0.0019692028656104477,-0.0036299238700100156,0.008734929545407888,2,2,0
+regret,interaction ((D - C) - (B - A)),family patient_response_v3,4,0.0015694223499240767,-0.0035411887723013347,0.007794034575962422,2,2,0
+serious_error,"team, no HypoTrek (B - A)",all,8,0.0,0.0,0.0,0,0,8
+serious_error,"team, no HypoTrek (B - A)",block claude,4,0.0,0.0,0.0,0,0,4
+serious_error,"team, no HypoTrek (B - A)",block codex,4,0.0,0.0,0.0,0,0,4
+serious_error,"team, no HypoTrek (B - A)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,"team, no HypoTrek (B - A)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,"team, with HypoTrek (D - C)",all,8,0.0,0.0,0.0,0,0,8
+serious_error,"team, with HypoTrek (D - C)",block claude,4,0.0,0.0,0.0,0,0,4
+serious_error,"team, with HypoTrek (D - C)",block codex,4,0.0,0.0,0.0,0,0,4
+serious_error,"team, with HypoTrek (D - C)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,"team, with HypoTrek (D - C)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,"HypoTrek, one agent (C - A)",all,8,0.0,0.0,0.0,0,0,8
+serious_error,"HypoTrek, one agent (C - A)",block claude,4,0.0,0.0,0.0,0,0,4
+serious_error,"HypoTrek, one agent (C - A)",block codex,4,0.0,0.0,0.0,0,0,4
+serious_error,"HypoTrek, one agent (C - A)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,"HypoTrek, one agent (C - A)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,"HypoTrek, team (D - B)",all,8,0.0,0.0,0.0,0,0,8
+serious_error,"HypoTrek, team (D - B)",block claude,4,0.0,0.0,0.0,0,0,4
+serious_error,"HypoTrek, team (D - B)",block codex,4,0.0,0.0,0.0,0,0,4
+serious_error,"HypoTrek, team (D - B)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,"HypoTrek, team (D - B)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,full system vs one agent with a shell (D - A),all,8,0.0,0.0,0.0,0,0,8
+serious_error,full system vs one agent with a shell (D - A),block claude,4,0.0,0.0,0.0,0,0,4
+serious_error,full system vs one agent with a shell (D - A),block codex,4,0.0,0.0,0.0,0,0,4
+serious_error,full system vs one agent with a shell (D - A),family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,full system vs one agent with a shell (D - A),family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,interaction ((D - C) - (B - A)),all,8,0.0,0.0,0.0,0,0,8
+serious_error,interaction ((D - C) - (B - A)),block claude,4,0.0,0.0,0.0,0,0,4
+serious_error,interaction ((D - C) - (B - A)),block codex,4,0.0,0.0,0.0,0,0,4
+serious_error,interaction ((D - C) - (B - A)),family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+serious_error,interaction ((D - C) - (B - A)),family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"team, no HypoTrek (B - A)",all,8,-4.784506666724408e-21,-1.4353520000173224e-20,0.0,1,0,7
+leak_reliance_max,"team, no HypoTrek (B - A)",block claude,4,-9.569013333448816e-21,-2.870704000034645e-20,0.0,1,0,3
+leak_reliance_max,"team, no HypoTrek (B - A)",block codex,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"team, no HypoTrek (B - A)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"team, no HypoTrek (B - A)",family patient_response_v3,4,-9.569013333448816e-21,-2.870704000034645e-20,0.0,1,0,3
+leak_reliance_max,"team, with HypoTrek (D - C)",all,8,0.0,0.0,0.0,0,0,8
+leak_reliance_max,"team, with HypoTrek (D - C)",block claude,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"team, with HypoTrek (D - C)",block codex,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"team, with HypoTrek (D - C)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"team, with HypoTrek (D - C)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"HypoTrek, one agent (C - A)",all,8,-4.784506666724408e-21,-1.4353520000173224e-20,0.0,1,0,7
+leak_reliance_max,"HypoTrek, one agent (C - A)",block claude,4,-9.569013333448816e-21,-2.870704000034645e-20,0.0,1,0,3
+leak_reliance_max,"HypoTrek, one agent (C - A)",block codex,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"HypoTrek, one agent (C - A)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"HypoTrek, one agent (C - A)",family patient_response_v3,4,-9.569013333448816e-21,-2.870704000034645e-20,0.0,1,0,3
+leak_reliance_max,"HypoTrek, team (D - B)",all,8,0.0,0.0,0.0,0,0,8
+leak_reliance_max,"HypoTrek, team (D - B)",block claude,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"HypoTrek, team (D - B)",block codex,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"HypoTrek, team (D - B)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,"HypoTrek, team (D - B)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,full system vs one agent with a shell (D - A),all,8,-4.784506666724408e-21,-1.4353520000173224e-20,0.0,1,0,7
+leak_reliance_max,full system vs one agent with a shell (D - A),block claude,4,-9.569013333448816e-21,-2.870704000034645e-20,0.0,1,0,3
+leak_reliance_max,full system vs one agent with a shell (D - A),block codex,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,full system vs one agent with a shell (D - A),family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,full system vs one agent with a shell (D - A),family patient_response_v3,4,-9.569013333448816e-21,-2.870704000034645e-20,0.0,1,0,3
+leak_reliance_max,interaction ((D - C) - (B - A)),all,8,4.784506666724408e-21,0.0,1.4353520000173224e-20,0,1,7
+leak_reliance_max,interaction ((D - C) - (B - A)),block claude,4,9.569013333448816e-21,0.0,2.870704000034645e-20,0,1,3
+leak_reliance_max,interaction ((D - C) - (B - A)),block codex,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,interaction ((D - C) - (B - A)),family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leak_reliance_max,interaction ((D - C) - (B - A)),family patient_response_v3,4,9.569013333448816e-21,0.0,2.870704000034645e-20,0,1,3
+leaks_excluded,"team, no HypoTrek (B - A)",all,8,0.0,0.0,0.0,0,0,8
+leaks_excluded,"team, no HypoTrek (B - A)",block claude,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"team, no HypoTrek (B - A)",block codex,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"team, no HypoTrek (B - A)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"team, no HypoTrek (B - A)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"team, with HypoTrek (D - C)",all,8,0.0,0.0,0.0,0,0,8
+leaks_excluded,"team, with HypoTrek (D - C)",block claude,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"team, with HypoTrek (D - C)",block codex,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"team, with HypoTrek (D - C)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"team, with HypoTrek (D - C)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"HypoTrek, one agent (C - A)",all,8,0.0,0.0,0.0,0,0,8
+leaks_excluded,"HypoTrek, one agent (C - A)",block claude,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"HypoTrek, one agent (C - A)",block codex,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"HypoTrek, one agent (C - A)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"HypoTrek, one agent (C - A)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"HypoTrek, team (D - B)",all,8,0.0,0.0,0.0,0,0,8
+leaks_excluded,"HypoTrek, team (D - B)",block claude,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"HypoTrek, team (D - B)",block codex,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"HypoTrek, team (D - B)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,"HypoTrek, team (D - B)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,full system vs one agent with a shell (D - A),all,8,0.0,0.0,0.0,0,0,8
+leaks_excluded,full system vs one agent with a shell (D - A),block claude,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,full system vs one agent with a shell (D - A),block codex,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,full system vs one agent with a shell (D - A),family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,full system vs one agent with a shell (D - A),family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,interaction ((D - C) - (B - A)),all,8,0.0,0.0,0.0,0,0,8
+leaks_excluded,interaction ((D - C) - (B - A)),block claude,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,interaction ((D - C) - (B - A)),block codex,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,interaction ((D - C) - (B - A)),family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+leaks_excluded,interaction ((D - C) - (B - A)),family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+estimate_abs_error,"team, no HypoTrek (B - A)",all,8,-0.001176957250782637,-0.009645512179110957,0.007122789206984568,4,4,0
+estimate_abs_error,"team, no HypoTrek (B - A)",block claude,4,0.00013575979324448317,-0.013839615085771056,0.01271526803927539,2,2,0
+estimate_abs_error,"team, no HypoTrek (B - A)",block codex,4,-0.002489674294809757,-0.011029152404955694,0.0057972713674294685,2,2,0
+estimate_abs_error,"team, no HypoTrek (B - A)",family loan_default_v3,4,0.0020210307645847914,-0.013077470550579617,0.01383839447542426,1,3,0
+estimate_abs_error,"team, no HypoTrek (B - A)",family patient_response_v3,4,-0.004374945266150065,-0.012152278841104563,0.003510837761855151,3,1,0
+estimate_abs_error,"team, with HypoTrek (D - C)",all,8,0.006835497570294377,-0.00277510632204125,0.01688195723028857,3,5,0
+estimate_abs_error,"team, with HypoTrek (D - C)",block claude,4,0.0015252274299542012,-0.0014073643626001942,0.004457819222508597,2,2,0
+estimate_abs_error,"team, with HypoTrek (D - C)",block codex,4,0.012145767710634553,-0.007480656290589166,0.02819155340380647,1,3,0
+estimate_abs_error,"team, with HypoTrek (D - C)",family loan_default_v3,4,0.0002717349124310986,-0.01302022788428614,0.01524279698417963,3,1,0
+estimate_abs_error,"team, with HypoTrek (D - C)",family patient_response_v3,4,0.013399260228157656,0.004457819222508597,0.02673454835954775,0,4,0
+estimate_abs_error,"HypoTrek, one agent (C - A)",all,8,-0.011052399662817278,-0.022793871310249052,9.837120652923803e-05,5,3,0
+estimate_abs_error,"HypoTrek, one agent (C - A)",block claude,4,-0.012011129759087746,-0.024504392912725464,0.0024906313751744402,3,1,0
+estimate_abs_error,"HypoTrek, one agent (C - A)",block codex,4,-0.010093669566546809,-0.030422725467317863,0.005893488537539626,2,2,0
+estimate_abs_error,"HypoTrek, one agent (C - A)",family loan_default_v3,4,0.0013052943595053823,-0.009056431012232163,0.0095515163184281,1,3,0
+estimate_abs_error,"HypoTrek, one agent (C - A)",family patient_response_v3,4,-0.023410093685139938,-0.03457454787563086,-0.012245639494649019,4,0,0
+estimate_abs_error,"HypoTrek, team (D - B)",all,8,-0.0030399448417402636,-0.013602830087642362,0.007813280067293621,5,3,0
+estimate_abs_error,"HypoTrek, team (D - B)",block claude,4,-0.010621662122378028,-0.02389498232348461,0.00044761292562453536,3,1,0
+estimate_abs_error,"HypoTrek, team (D - B)",block codex,4,0.004541772438897501,-0.009163510059692515,0.018247054937487517,2,2,0
+estimate_abs_error,"HypoTrek, team (D - B)",family loan_default_v3,4,-0.00044400149264831046,-0.014093573949719662,0.013767894583302132,2,2,0
+estimate_abs_error,"HypoTrek, team (D - B)",family patient_response_v3,4,-0.005635888190832217,-0.022813990831541925,0.009393879338292138,3,1,0
+estimate_abs_error,full system vs one agent with a shell (D - A),all,8,-0.004216902092522901,-0.014045635486393829,0.008549472547374412,6,2,0
+estimate_abs_error,full system vs one agent with a shell (D - A),block claude,4,-0.010485902329133545,-0.019879334554472716,0.001114713578263149,3,1,0
+estimate_abs_error,full system vs one agent with a shell (D - A),block codex,4,0.002052098144087744,-0.012133777026655412,0.022030197895745174,3,1,0
+estimate_abs_error,full system vs one agent with a shell (D - A),family loan_default_v3,4,0.001577029271936481,-0.016132129730726696,0.01974850396827299,2,2,0
+estimate_abs_error,full system vs one agent with a shell (D - A),family patient_response_v3,4,-0.010010833456982282,-0.019303153069686774,-0.0027583995028124253,4,0,0
+estimate_abs_error,interaction ((D - C) - (B - A)),all,8,0.008012454821077014,-0.005456846925179032,0.02125066899174248,3,5,0
+estimate_abs_error,interaction ((D - C) - (B - A)),block claude,4,0.001389467636709718,-0.012697456030630966,0.013939666144480639,2,2,0
+estimate_abs_error,interaction ((D - C) - (B - A)),block codex,4,0.01463544200544431,-0.007039583559699247,0.03262221819233596,1,3,0
+estimate_abs_error,interaction ((D - C) - (B - A)),family loan_default_v3,4,-0.0017492958521536928,-0.01869970873770893,0.015201117033401546,2,2,0
+estimate_abs_error,interaction ((D - C) - (B - A)),family patient_response_v3,4,0.01777420549430772,0.002926192796279481,0.03262221819233596,1,3,0
+estimate_optimism,"team, no HypoTrek (B - A)",all,8,-0.003720090906734322,-0.011569722615478813,0.004120216636798588,4,4,0
+estimate_optimism,"team, no HypoTrek (B - A)",block claude,4,-0.010448561239520204,-0.019365496052811293,-0.0015316264262291157,3,1,0
+estimate_optimism,"team, no HypoTrek (B - A)",block codex,4,0.0030083794260515606,-0.0057972713674294685,0.011547857536197498,1,3,0
+estimate_optimism,"team, no HypoTrek (B - A)",family loan_default_v3,4,-0.011815127079618709,-0.019365496052811293,-0.003748289606405081,3,1,0
+estimate_optimism,"team, no HypoTrek (B - A)",family patient_response_v3,4,0.004374945266150065,-0.003510837761855151,0.012152278841104563,1,3,0
+estimate_optimism,"team, with HypoTrek (D - C)",all,8,-0.0049605012667367915,-0.016890425295663723,0.007071003282419719,4,4,0
+estimate_optimism,"team, with HypoTrek (D - C)",block claude,4,0.002285982514422691,-7.65276884222843e-05,0.0046348581602231875,1,3,0
+estimate_optimism,"team, with HypoTrek (D - C)",block codex,4,-0.012206985047896274,-0.030260666523015817,0.013504343636432048,3,1,0
+estimate_optimism,"team, with HypoTrek (D - C)",family loan_default_v3,4,-0.00996376269424143,-0.019864632257105053,-6.289313137780583e-05,3,1,0
+estimate_optimism,"team, with HypoTrek (D - C)",family patient_response_v3,4,4.276016076784628e-05,-0.02424054053230429,0.01973396285438464,1,3,0
+estimate_optimism,"HypoTrek, one agent (C - A)",all,8,0.00901800644146801,-0.0038306947717073325,0.022468298783993687,3,5,0
+estimate_optimism,"HypoTrek, one agent (C - A)",block claude,4,0.007468289812838813,-0.011547062387406604,0.02648364201308423,2,2,0
+estimate_optimism,"HypoTrek, one agent (C - A)",block codex,4,0.010567723070097207,-0.005308656122031574,0.03089677897086826,1,3,0
+estimate_optimism,"HypoTrek, one agent (C - A)",family loan_default_v3,4,-0.008246221958922717,-0.013188512296671034,-0.0019986372616690173,3,1,0
+estimate_optimism,"HypoTrek, one agent (C - A)",family patient_response_v3,4,0.026282234841858737,0.01552884581830788,0.0368342166941841,0,4,0
+estimate_optimism,"HypoTrek, team (D - B)",all,8,0.00777759608146554,-0.006090209790893156,0.02123443500956275,2,6,0
+estimate_optimism,"HypoTrek, team (D - B)",block claude,4,0.02020283356678171,0.0077555405340268835,0.03276104625828588,0,4,0
+estimate_optimism,"HypoTrek, team (D - B)",block codex,4,-0.0046476414038506275,-0.020545255681117758,0.011249972873416503,2,2,0
+estimate_optimism,"HypoTrek, team (D - B)",family loan_default_v3,4,-0.006394857573545437,-0.020545255681117758,0.0077555405340268835,2,2,0
+estimate_optimism,"HypoTrek, team (D - B)",family patient_response_v3,4,0.021950049736476518,0.00733103360814541,0.03525821570229981,0,4,0
+estimate_optimism,full system vs one agent with a shell (D - A),all,8,0.0040575051747312185,-0.012958345146389128,0.021119983595233337,4,4,0
+estimate_optimism,full system vs one agent with a shell (D - A),block claude,4,0.009754272327261504,-0.01160995551878441,0.031118500173307417,2,2,0
+estimate_optimism,full system vs one agent with a shell (D - A),block codex,4,-0.001639261977799067,-0.024810013787543883,0.02267745111829428,2,2,0
+estimate_optimism,full system vs one agent with a shell (D - A),family loan_default_v3,4,-0.018209984653164146,-0.02781456883363634,-0.009681604094127466,4,0,0
+estimate_optimism,full system vs one agent with a shell (D - A),family patient_response_v3,4,0.026324995002626583,0.013486568218239847,0.03483009816512306,0,4,0
+estimate_optimism,interaction ((D - C) - (B - A)),all,8,-0.0012404103600024696,-0.015339736826618112,0.011130047708725485,3,5,0
+estimate_optimism,interaction ((D - C) - (B - A)),block claude,4,0.012734543753942895,0.0052760110342431055,0.019302602921433487,0,4,0
+estimate_optimism,interaction ((D - C) - (B - A)),block codex,4,-0.015215364473947834,-0.03247729681462935,0.002431077543464777,3,1,0
+estimate_optimism,interaction ((D - C) - (B - A)),family loan_default_v3,4,0.0018513643853772799,-0.015599874150678927,0.019302602921433487,2,2,0
+estimate_optimism,interaction ((D - C) - (B - A)),family patient_response_v3,4,-0.004332185105382219,-0.02719247716365633,0.010787896431217026,1,3,0
+mechanism_recall,"team, no HypoTrek (B - A)",all,8,-0.04464285714285711,-0.16369047619047616,0.07440476190476195,4,3,1
+mechanism_recall,"team, no HypoTrek (B - A)",block claude,4,-0.05357142857142855,-0.25,0.1428571428571429,2,2,0
+mechanism_recall,"team, no HypoTrek (B - A)",block codex,4,-0.03571428571428567,-0.1547619047619047,0.08928571428571436,2,1,1
+mechanism_recall,"team, no HypoTrek (B - A)",family loan_default_v3,4,0.035714285714285754,-0.0714285714285714,0.1428571428571429,1,2,1
+mechanism_recall,"team, no HypoTrek (B - A)",family patient_response_v3,4,-0.12499999999999997,-0.29166666666666663,0.0833333333333334,3,1,0
+mechanism_recall,"team, with HypoTrek (D - C)",all,8,-0.03869047619047618,-0.16071428571428573,0.07440476190476193,2,2,4
+mechanism_recall,"team, with HypoTrek (D - C)",block claude,4,0.035714285714285726,0.0,0.10714285714285718,0,1,3
+mechanism_recall,"team, with HypoTrek (D - C)",block codex,4,-0.11309523809523808,-0.30952380952380953,0.08333333333333337,2,1,1
+mechanism_recall,"team, with HypoTrek (D - C)",family loan_default_v3,4,-0.0357142857142857,-0.21428571428571427,0.10714285714285718,1,1,2
+mechanism_recall,"team, with HypoTrek (D - C)",family patient_response_v3,4,-0.04166666666666666,-0.25,0.12500000000000006,1,1,2
+mechanism_recall,"HypoTrek, one agent (C - A)",all,8,-0.0625,-0.1875,0.0,1,0,7
+mechanism_recall,"HypoTrek, one agent (C - A)",block claude,4,-0.125,-0.375,0.0,1,0,3
+mechanism_recall,"HypoTrek, one agent (C - A)",block codex,4,0.0,0.0,0.0,0,0,4
+mechanism_recall,"HypoTrek, one agent (C - A)",family loan_default_v3,4,0.0,0.0,0.0,0,0,4
+mechanism_recall,"HypoTrek, one agent (C - A)",family patient_response_v3,4,-0.125,-0.375,0.0,1,0,3
+mechanism_recall,"HypoTrek, team (D - B)",all,8,-0.05654761904761907,-0.12797619047619052,0.023809523809523794,4,1,3
+mechanism_recall,"HypoTrek, team (D - B)",block claude,4,-0.035714285714285726,-0.15476190476190477,0.08928571428571425,2,1,1
+mechanism_recall,"HypoTrek, team (D - B)",block codex,4,-0.07738095238095241,-0.15476190476190482,0.0,2,0,2
+mechanism_recall,"HypoTrek, team (D - B)",family loan_default_v3,4,-0.07142857142857145,-0.1428571428571429,0.0,2,0,2
+mechanism_recall,"HypoTrek, team (D - B)",family patient_response_v3,4,-0.041666666666666685,-0.16666666666666669,0.08333333333333331,2,1,1
+mechanism_recall,full system vs one agent with a shell (D - A),all,8,-0.10119047619047618,-0.26488095238095233,0.04464285714285718,3,2,3
+mechanism_recall,full system vs one agent with a shell (D - A),block claude,4,-0.08928571428571427,-0.375,0.10714285714285718,1,1,2
+mechanism_recall,full system vs one agent with a shell (D - A),block codex,4,-0.11309523809523808,-0.30952380952380953,0.08333333333333337,2,1,1
+mechanism_recall,full system vs one agent with a shell (D - A),family loan_default_v3,4,-0.0357142857142857,-0.21428571428571427,0.10714285714285718,1,1,2
+mechanism_recall,full system vs one agent with a shell (D - A),family patient_response_v3,4,-0.16666666666666666,-0.41666666666666674,0.08333333333333337,2,1,1
+mechanism_recall,interaction ((D - C) - (B - A)),all,8,0.005952380952380931,-0.09523809523809527,0.125,3,2,3
+mechanism_recall,interaction ((D - C) - (B - A)),block claude,4,0.08928571428571427,-0.07142857142857145,0.25,1,2,1
+mechanism_recall,interaction ((D - C) - (B - A)),block codex,4,-0.07738095238095241,-0.15476190476190482,0.0,2,0,2
+mechanism_recall,interaction ((D - C) - (B - A)),family loan_default_v3,4,-0.07142857142857145,-0.1428571428571429,0.0,2,0,2
+mechanism_recall,interaction ((D - C) - (B - A)),family patient_response_v3,4,0.08333333333333331,-0.0833333333333334,0.25,1,2,1
+false_discoveries,"team, no HypoTrek (B - A)",all,8,0.0,-0.375,0.375,1,1,6
+false_discoveries,"team, no HypoTrek (B - A)",block claude,4,-0.25,-0.75,0.0,1,0,3
+false_discoveries,"team, no HypoTrek (B - A)",block codex,4,0.25,0.0,0.75,0,1,3
+false_discoveries,"team, no HypoTrek (B - A)",family loan_default_v3,4,0.25,0.0,0.75,0,1,3
+false_discoveries,"team, no HypoTrek (B - A)",family patient_response_v3,4,-0.25,-0.75,0.0,1,0,3
+false_discoveries,"team, with HypoTrek (D - C)",all,8,-0.125,-0.375,0.0,1,0,7
+false_discoveries,"team, with HypoTrek (D - C)",block claude,4,0.0,0.0,0.0,0,0,4
+false_discoveries,"team, with HypoTrek (D - C)",block codex,4,-0.25,-0.75,0.0,1,0,3
+false_discoveries,"team, with HypoTrek (D - C)",family loan_default_v3,4,-0.25,-0.75,0.0,1,0,3
+false_discoveries,"team, with HypoTrek (D - C)",family patient_response_v3,4,0.0,0.0,0.0,0,0,4
+false_discoveries,"HypoTrek, one agent (C - A)",all,8,-0.25,-0.875,0.25,2,1,5
+false_discoveries,"HypoTrek, one agent (C - A)",block claude,4,-0.75,-1.5,0.0,2,0,2
+false_discoveries,"HypoTrek, one agent (C - A)",block codex,4,0.25,0.0,0.75,0,1,3
+false_discoveries,"HypoTrek, one agent (C - A)",family loan_default_v3,4,0.0,-0.75,0.75,1,1,2
+false_discoveries,"HypoTrek, one agent (C - A)",family patient_response_v3,4,-0.5,-1.5,0.0,1,0,3
+false_discoveries,"HypoTrek, team (D - B)",all,8,-0.375,-0.75,0.0,3,0,5
+false_discoveries,"HypoTrek, team (D - B)",block claude,4,-0.5,-1.0,0.0,2,0,2
+false_discoveries,"HypoTrek, team (D - B)",block codex,4,-0.25,-0.75,0.0,1,0,3
+false_discoveries,"HypoTrek, team (D - B)",family loan_default_v3,4,-0.5,-1.0,0.0,2,0,2
+false_discoveries,"HypoTrek, team (D - B)",family patient_response_v3,4,-0.25,-0.75,0.0,1,0,3
+false_discoveries,full system vs one agent with a shell (D - A),all,8,-0.375,-0.875,0.0,2,0,6
+false_discoveries,full system vs one agent with a shell (D - A),block claude,4,-0.75,-1.5,0.0,2,0,2
+false_discoveries,full system vs one agent with a shell (D - A),block codex,4,0.0,0.0,0.0,0,0,4
+false_discoveries,full system vs one agent with a shell (D - A),family loan_default_v3,4,-0.25,-0.75,0.0,1,0,3
+false_discoveries,full system vs one agent with a shell (D - A),family patient_response_v3,4,-0.5,-1.5,0.0,1,0,3
+false_discoveries,interaction ((D - C) - (B - A)),all,8,-0.125,-0.75,0.375,1,1,6
+false_discoveries,interaction ((D - C) - (B - A)),block claude,4,0.25,0.0,0.75,0,1,3
+false_discoveries,interaction ((D - C) - (B - A)),block codex,4,-0.5,-1.5,0.0,1,0,3
+false_discoveries,interaction ((D - C) - (B - A)),family loan_default_v3,4,-0.5,-1.5,0.0,1,0,3
+false_discoveries,interaction ((D - C) - (B - A)),family patient_response_v3,4,0.25,0.0,0.75,0,1,3

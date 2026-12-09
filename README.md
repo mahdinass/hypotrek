@@ -149,6 +149,8 @@ uv run python examples/scripted_study.py
 - [Architecture](docs/architecture.md): components, data flow, and design decisions
 - [Scientific integrity](docs/scientific-integrity.md): the guarantees and their limits (threat model)
 - [Validation](docs/validation.md): what has been demonstrated with real agents, and what has not
+- [Collaborative studies](docs/collaboration.md): several agents on one study, over A2A, under
+  managed governance (and what it was found to be worth)
 - [Tool reference](docs/tools.md): every MCP tool
 - [Extending HypoTrek](docs/extending.md): new data sources, models, and analyses
 - [Claude Code](docs/integrations/claude-code.md) and [Codex](docs/integrations/codex.md) integration
@@ -166,6 +168,13 @@ Before release, HypoTrek was tested with real agents on data whose ground truth 
   95% CI [−0.84, 0.43]). HypoTrek helped clearly on the regression task with non-linear effects
   and was slightly worse on the two classification tasks. Both conditions avoided the planted leak
   in every session. With HypoTrek, Claude Code used about twice the output tokens.
+- **Collaboration (0.3.0).** A pre-registered 2 × 2 benchmark (one agent or a team of two, with
+  or without HypoTrek; Claude Code and Codex; 32 cells, 107 agent sessions) on two task families
+  with a post-outcome column that only reasoning can catch. **No arm was detectably better than
+  any other** on any outcome: every cell, single agents included, excluded every post-outcome
+  column, and regret differed by at most 0.0025 AUC on average. Teams used about five times the
+  agent sessions. Collaboration is therefore offered as an option for independent review and
+  accountability, not as a way to get better results; single-agent use remains the default.
 - **GPU.** On a rented NVIDIA GPU, a PyTorch MLP matched its CPU result 2.9× faster and reproduced
   exactly. An agent-written CNN was tested through a hypothesis. A GPU-trained model predicted
   correctly on a machine with no GPU, after a bug this validation found was fixed.
