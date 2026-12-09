@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 import pandas as pd
-from common import SEEDS, TASK_IDS, bench_root, build_instance, instance_dir, load_meta
+from common import SEEDS, TASK_IDS, bench_root, build_instance, instance_dir, leak_columns_of, load_meta
 
 N_TRIALS = 30
 
@@ -44,9 +44,8 @@ def run_reference(task_id: str, seed: int, variant: str) -> dict:
     drop = set(meta["id_columns"]) | {target}
     groups = None
     if variant == "optuna_hgb_careful":
-        if meta["leak_column"]:
-            drop.add(meta["leak_column"])
-        if task_id == "patient_response":
+        drop.update(leak_columns_of(meta))
+        if task_id.startswith("patient_response"):
             groups = train["patient_id"].to_numpy()
             drop.add("patient_id")
     cols = [c for c in train.columns if c not in drop]
