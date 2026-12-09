@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hypotrek"
-version = "0.2.0.dev0"
+version = "0.2.0"
 description = "An MCP research lab that lets AI coding agents run hypothesis-driven, reproducible machine learning research."
 readme = "README.md"
 license = "Apache-2.0"

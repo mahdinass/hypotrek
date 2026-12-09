@@ -6,7 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
+This release adds the first controlled evidence about whether HypoTrek helps. In a pre-registered
+benchmark of 36 sessions, there was no detectable difference in external regret, either way: a
+clear gain on one regression task, small losses on two classification tasks, and about twice the
+output tokens for Claude Code. GPU support was validated end to end on a rented NVIDIA GPU.
+[docs/validation.md](docs/validation.md) has the full results.
+
 ### Added
+
+- GPU validation (`benchmarks/gpu_validation`): an end-to-end script, a RunPod runner with budget
+  and time caps and guaranteed pod deletion (optional, not a dependency), and the recorded results. It found
+  that a model fitted on a GPU could not predict without one; that is fixed before this release.
 
 - Agent benchmark (`benchmarks/agent_benchmark`): Claude Code and Codex, each with and without
   HypoTrek, on three synthetic tasks with planted mechanisms and three seeds, scored on secret test

@@ -16,9 +16,10 @@ def build_model(params, schema):
 ```
 
 Classification estimators should implement `predict_proba`. Code runs in the same Python environment
-as HypoTrek, so any library installed there can be used. Deep learning frameworks should work through a
-scikit-learn compatible wrapper (for example skorch for PyTorch), but this path is not yet covered by
-tests or examples. The code is stored content-addressed in the lab, so every run records exactly which
+as HypoTrek, so any library installed there can be used. For PyTorch, wrap a network in
+`hypotrek.torch_models.TorchClassifier` or `TorchRegressor` (`pip install 'hypotrek[torch]'`); they
+use a GPU when one is available, and models fitted on a GPU still predict on machines without one.
+The code is stored content-addressed in the lab, so every run records exactly which
 code produced it.
 
 ## Add a model to the catalog

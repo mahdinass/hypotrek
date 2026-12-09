@@ -72,7 +72,9 @@ def worker(queue: list[dict], lock: threading.Lock, log: Path) -> None:
             capture_output=True,
         )
         transcript = session_dir(s) / "transcript.jsonl"
-        if transcript.exists() and RATE_LIMIT.search(transcript.read_text(encoding="utf-8", errors="replace")):
+        if transcript.exists() and RATE_LIMIT.search(
+            transcript.read_text(encoding="utf-8", errors="replace")
+        ):
             # The subscription ran out: this is not an attempt by the agent. Set it aside, stop.
             dest = bench_root() / "quarantine_ratelimit" / s
             dest.parent.mkdir(exist_ok=True)
