@@ -92,6 +92,13 @@ def _hypotrek_predictions(
     run_id = (answer or {}).get("final_run_id")
     if not run_id or lab.ledger.get("runs", run_id) is None:
         return None, f"final_run_id {run_id!r} is not a run in the lab", {}
+    if lab.ledger.scalar("SELECT COUNT(*) FROM agents"):
+        # A lab with registered agents (the collaboration benchmark's managed studies) exports only
+        # to an authenticated identity with the 'coordinate' capability: the scorer registers one.
+        token_file = sdir / "scorer_token.txt"
+        if not token_file.exists():
+            token_file.write_text(lab.add_agent("scorer", ["coordinate"], provider="harness")["token"])
+        lab.authenticate(token_file.read_text().strip())
     m = lab.export_model(run_id, include_holdout=True, wait_seconds=0, force=(tag == "b"))
     deadline = time.time() + PRED_TIMEOUT
     while time.time() < deadline:

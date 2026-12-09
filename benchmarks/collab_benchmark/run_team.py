@@ -132,7 +132,7 @@ async def _team_baseline(block: str, meta: dict[str, Any], sdir: Path) -> dict[s
         for phase in tp.PHASES[1:]:
             who = (
                 AGENTS
-                if phase in ("explore", "review", "confirm", "replicate")
+                if phase in ("explore", "review", "revise", "re_review", "confirm", "replicate")
                 else (["partner"] if phase == "final_review" else ["lead"])
             )
 

@@ -7,17 +7,25 @@ evaluation of the frozen, independently reviewed candidate, the report and the e
 
 The phase protocol::
 
+    setup          the lead (only when the collaboration starts without a study): register the
+                   data and create the managed study
     explore        every agent: baselines, then pre-registered confirmatory hypotheses (not run)
     review         every agent with work by others waiting: approve or object to each hypothesis
+    revise         agents whose hypotheses drew objections: withdraw each, optionally replacing it
+                   with one revised hypothesis that answers the objections
+    re_review      the revisions are reviewed like any other hypothesis
     confirm        every agent with approved hypotheses: run the registered candidate, conclude,
                    record a finding
     replicate      every agent: re-run other agents' concluded candidates, review their findings
     finalize       the lead agent: freeze one final candidate with a justification
     freeze_review  another agent: approve or object to the freeze
     close          the coordinator: holdout evaluation (if a freeze is approved), report, bundle
+    report         the lead (only when a final-answer schema is configured): the structured final
+                   answer, written after seeing the holdout result
 
 Each phase only runs the tasks that have work; an empty phase is skipped. The state of a
-collaboration lives in ``<lab>/collab/<study_id>/``: ``state.json`` (configuration, phase,
+collaboration lives in ``<lab>/collab/<collab id>/`` (the collab id is the study id unless the
+study is created in the setup phase): ``state.json`` (configuration, phase,
 delegations, usage) and ``secrets.json`` (agent and endpoint tokens, owner-readable only). A
 collaboration is resumable: ``run`` continues from the first unfinished phase, and re-delivered
 tasks are deduplicated by their deterministic task ids.
@@ -42,7 +50,21 @@ from hypotrek.errors import HypoTrekError
 from hypotrek.lab import Lab
 from hypotrek.util import now_iso
 
-PHASES = ["explore", "review", "confirm", "replicate", "finalize", "freeze_review", "close"]
+PHASES = [
+    "setup",
+    "explore",
+    "review",
+    "revise",
+    "re_review",
+    "confirm",
+    "replicate",
+    "finalize",
+    "freeze_review",
+    "close",
+    "report",
+]
+# State files written before phase names were stored keep an index into this list.
+_LEGACY_PHASES = ["explore", "review", "confirm", "replicate", "finalize", "freeze_review", "close"]
 AGENT_CAPS = ["hypothesize", "experiment", "review", "replicate"]
 COORDINATOR = "coordinator"
 
@@ -59,12 +81,17 @@ class AgentSpec:
 
 @dataclass
 class CollabConfig:
-    study_id: str
+    study_id: str | None
     agents: list[AgentSpec]
     lead: str
     max_exploration_runs: int = 6
     max_hypotheses_per_agent: int = 2
     holdout: bool = True
+    collab_id: str | None = None
+    # A JSON schema for a final structured answer from the lead (adds the 'report' phase).
+    answer_schema: dict[str, Any] | None = None
+    # Per-phase deadlines in minutes; agents' timeout_minutes otherwise.
+    deadlines: dict[str, float] | None = None
     created: str = field(default_factory=now_iso)
 
 
@@ -89,20 +116,30 @@ def _free_port() -> int:
 
 def init_collaboration(
     lab: Lab,
-    study_id: str,
+    study_id: str | None,
     agents: list[AgentSpec],
     lead: str | None = None,
     max_exploration_runs: int = 6,
     max_hypotheses_per_agent: int = 2,
     holdout: bool = True,
+    answer_schema: dict[str, Any] | None = None,
+    deadlines: dict[str, float] | None = None,
+    collab_id: str | None = None,
 ) -> dict[str, Any]:
-    """Register the agents and the coordinator identities and write the collaboration's state."""
-    study = lab._study(study_id)
-    if study.get("governance", {}).get("mode") != "managed":
-        raise HypoTrekError(
-            "A collaborative study must be created with managed governance "
-            "(create_study(..., governance_settings='managed'))."
-        )
+    """Register the agents and the coordinator identities and write the collaboration's state.
+
+    Without a study id, the lead creates the managed study in a first 'setup' phase.
+    """
+    if study_id is not None:
+        study = lab._study(study_id)
+        if study.get("governance", {}).get("mode") != "managed":
+            raise HypoTrekError(
+                "A collaborative study must be created with managed governance "
+                "(create_study(..., governance_settings='managed'))."
+            )
+    collab_id = collab_id or study_id
+    if not collab_id:
+        raise HypoTrekError("Give a study id or a collab id.")
     if len(agents) < 2:
         raise HypoTrekError("A collaboration needs at least two agents.")
     names = [a.name for a in agents]
@@ -111,12 +148,12 @@ def init_collaboration(
     lead = lead or names[0]
     if lead not in names:
         raise HypoTrekError(f"The lead must be one of {names}.")
-    d = collab_dir(lab, study_id)
+    d = collab_dir(lab, collab_id)
     if (d / "state.json").exists():
-        raise HypoTrekError(f"Study {study_id} already has a collaboration; use 'resume'.")
+        raise HypoTrekError(f"Study {collab_id} already has a collaboration; use 'resume'.")
     existing = {a["name"] for a in lab.list_agents() if not a.get("revoked")}
     tokens: dict[str, Any] = {"agents": {}}
-    suffix = study_id[-6:]
+    suffix = collab_id[-6:]
     if f"{COORDINATOR}-{suffix}" not in existing:
         tokens["coordinator"] = lab.add_agent(
             f"{COORDINATOR}-{suffix}", ["coordinate"], provider="hypotrek", description="Study coordinator"
@@ -133,11 +170,29 @@ def init_collaboration(
             "lab_token": reg["token"],
             "a2a_token": secrets.token_urlsafe(32),
         }
-    cfg = CollabConfig(study_id, agents, lead, max_exploration_runs, max_hypotheses_per_agent, holdout)
-    state = {"config": asdict(cfg), "phase": 0, "delegations": [], "status": "ready", "updated": now_iso()}
+    cfg = CollabConfig(
+        study_id,
+        agents,
+        lead,
+        max_exploration_runs,
+        max_hypotheses_per_agent,
+        holdout,
+        collab_id,
+        answer_schema,
+        deadlines,
+    )
+    first = "explore" if study_id else "setup"
+    state = {
+        "config": asdict(cfg),
+        "phase": first,
+        "delegations": [],
+        "status": "ready",
+        "updated": now_iso(),
+    }
     _write_private(d / "secrets.json", tokens)
     _write_private(d / "state.json", state)
     return {
+        "collab_id": collab_id,
         "collab_dir": str(d),
         "agents": {a.name: tokens["agents"][a.name]["identity"] for a in agents},
         "lead": lead,
@@ -151,6 +206,10 @@ def load_state(lab: Lab, study_id: str) -> tuple[dict[str, Any], dict[str, Any]]
         raise HypoTrekError(f"Study {study_id} has no collaboration. Start one with 'hypotrek collab start'.")
     state = json.loads((d / "state.json").read_text(encoding="utf-8"))
     secret = json.loads((d / "secrets.json").read_text(encoding="utf-8"))
+    if isinstance(state.get("phase"), int):
+        i = state["phase"]
+        state["phase"] = _LEGACY_PHASES[i] if i < len(_LEGACY_PHASES) else "done"
+    state["config"].setdefault("collab_id", state["config"].get("study_id"))
     return state, secret
 
 
@@ -199,15 +258,26 @@ run and the hypothesis). Do not change the candidate and do not register new hyp
 supported or refuted, re-run its candidate with run_reproduce(run_id=<candidate run>, seed=<a new seed>),
 wait for it, and check replication_status. Then review every finding by another agent that is waiting
 for your review (review_submit), taking the replication into account.""",
-    "finalize": """Your task: finalize. Choose the final candidate among the supported confirmatory candidates,
-taking replication and the reviews into account, and freeze it with candidate_freeze and a written
-justification. If nothing was supported, freeze nothing and say so. Do not request a holdout
-evaluation: the coordinator does that after another agent has reviewed the freeze.""",
+    "finalize": """Your task: finalize. Choose the final candidate: prefer supported, independently replicated
+confirmatory candidates; if none was supported, choose the best-justified run and say why. Freeze it
+with candidate_freeze and a written justification. Do not request a holdout evaluation: the
+coordinator does that after another agent has reviewed the freeze.""",
+    "revise": """Your task: revise. Some of your confirmatory hypotheses drew objections (study_brief and
+hypothesis_list show them; the reviews are in the study's records). For each one, withdraw it
+(hypothesis_withdraw) and either register one revised confirmatory hypothesis that answers the
+objections (hypothesis_propose with parent_id=<the old id>, kind="confirmatory" and a plan) or, if
+the objection is right and cannot be answered, nothing. Do not run candidates.""",
+    "setup": """Your task: set up. Register the data with dataset_register and create the team's study with
+study_create and governance="managed". Do not run experiments yet.""",
+    "report": """Your task: report. The coordinator has evaluated the frozen final candidate on the sealed holdout
+(see study_status). Give the team's final answer in the required format.""",
 }
 
 
 def build_prompt(lab: Lab, cfg: dict[str, Any], agent: str, kind: str) -> str:
     sid = cfg["study_id"]
+    if sid is None:
+        return f"You are {agent}, the lead of a team of research agents.\n\n" + _TASKS[kind]
     s = lab._study(sid)
     ds = lab._dataset(s["dataset_id"])
     others = [a["name"] for a in cfg["agents"] if a["name"] != agent]
@@ -227,10 +297,23 @@ def plan_phase(lab: Lab, cfg: dict[str, Any], ident: dict[str, str], phase: str)
     """The (agent, task kind) pairs that have work in this phase, judged from the lab's records."""
     sid = cfg["study_id"]
     agents = [a["name"] for a in cfg["agents"]]
+    if phase == "setup":
+        return [] if sid else [(cfg["lead"], "setup")]
+    if phase == "report":
+        return [(cfg["lead"], "report")] if cfg.get("answer_schema") else []
     hyps = lab.list_hypotheses(sid)
     if phase == "explore":
         return [(a, "explore") for a in agents]
-    if phase == "review":
+    if phase == "revise":
+        return [
+            (a, "revise")
+            for a in agents
+            if any(
+                h["actor"] == ident[a] and h["review_status"] == "rejected" and h["status"] == "proposed"
+                for h in hyps
+            )
+        ]
+    if phase in ("review", "re_review"):
         return [
             (a, "review")
             for a in agents
@@ -257,8 +340,10 @@ def plan_phase(lab: Lab, cfg: dict[str, Any], ident: dict[str, str], phase: str)
         active = lab.ledger.query(
             "SELECT 1 FROM freezes WHERE study_id = ? AND status IN ('pending', 'approved')", (sid,)
         )
-        supported = any(h["status"] == "supported" and h["kind"] == "confirmatory" for h in hyps)
-        return [] if active or not supported else [(cfg["lead"], "finalize")]
+        succeeded = lab.ledger.query(
+            "SELECT 1 FROM runs WHERE study_id = ? AND status = 'succeeded' LIMIT 1", (sid,)
+        )
+        return [] if active or not succeeded else [(cfg["lead"], "finalize")]
     if phase == "freeze_review":
         pending = lab.ledger.query(
             "SELECT actor FROM freezes WHERE study_id = ? AND status = 'pending'", (sid,)
@@ -334,17 +419,27 @@ def stop_endpoints(procs: dict[str, Any]) -> None:
 # Running
 # ----------------------------------------------------------------------------------------------
 class Coordinator:
-    def __init__(self, lab_root: Path, study_id: str, poll_seconds: float = 2.0, log: Any = None):
+    def __init__(
+        self,
+        lab_root: Path,
+        collab_id: str,
+        poll_seconds: float = 2.0,
+        log: Any = None,
+        prompt_fn: Any = None,
+    ):
+        """``prompt_fn(agent, phase) -> str``, if given, replaces the built-in task instructions."""
         self.lab = Lab.open(lab_root, create=False)
-        self.study_id = study_id
-        self.state, self.secret = load_state(self.lab, study_id)
+        self.collab_id = collab_id
+        self.state, self.secret = load_state(self.lab, collab_id)
         self.cfg = self.state["config"]
+        self.study_id = self.cfg.get("study_id")
+        self.prompt_fn = prompt_fn
         if self.secret.get("coordinator"):
             self.lab.authenticate(self.secret["coordinator"])
         self.ident = {a: v["identity"] for a, v in self.secret["agents"].items()}
         self.poll_seconds = poll_seconds
         self.log = log or (lambda msg: print(msg, flush=True))
-        self.dir = collab_dir(self.lab, study_id)
+        self.dir = collab_dir(self.lab, collab_id)
 
     def _save(self) -> None:
         self.state["updated"] = now_iso()
@@ -359,41 +454,51 @@ class Coordinator:
         from hypotrek.collab import a2a_client
 
         spec = next(a for a in self.cfg["agents"] if a["name"] == agent)
-        task_id = f"tk_{self.study_id[-8:]}_{phase}_{agent}_{attempt}"
-        prompt = build_prompt(self.lab, self.cfg, agent, kind)
-        self.lab.task_create(
-            self.study_id,
-            kind,
-            f"{phase}: {kind} by {agent}",
-            {"phase": phase, "prompt": prompt},
-            assigned_to=self.ident[agent],
-            task_id=task_id,
+        task_id = f"tk_{self.collab_id[-8:]}_{phase}_{agent}_{attempt}"
+        prompt = (
+            self.prompt_fn(agent, phase) if self.prompt_fn else build_prompt(self.lab, self.cfg, agent, kind)
         )
+        minutes = float((self.cfg.get("deadlines") or {}).get(phase) or spec["timeout_minutes"])
+        board = self.study_id is not None  # the task board belongs to the study
+        if board:
+            self.lab.task_create(
+                self.study_id,
+                kind,
+                f"{phase}: {kind} by {agent}",
+                {"phase": phase, "prompt": prompt},
+                assigned_to=self.ident[agent],
+                task_id=task_id,
+            )
         payload = {
             "kind": kind,
             "study_id": self.study_id,
             "task_id": task_id,
             "prompt": prompt,
             "lab": str(self.lab.root),
-            "deadline_minutes": spec["timeout_minutes"],
+            "deadline_minutes": minutes,
             "agent_index": [a["name"] for a in self.cfg["agents"]].index(agent),
         }
+        if kind == "report" and self.cfg.get("answer_schema"):
+            payload["answer_schema"] = self.cfg["answer_schema"]
         client = clients[agent]
         a2a_id, mid = await client.send(payload, message_id=f"{task_id}:msg")
-        self.lab.task_update(task_id, "working", external_id=a2a_id)
+        if board:
+            self.lab.task_update(task_id, "working", external_id=a2a_id)
         self.log(f"  {agent}: {kind} task {a2a_id} delegated")
         res = await a2a_client.follow(
             client,
             agent,
             a2a_id,
             mid,
-            spec["timeout_minutes"] * 60 + 120,
+            minutes * 60 + 120,
             self.poll_seconds,
             should_cancel=self._cancelled,
         )
         result = res.result or {}
         usage = result.get("usage") or {}
-        if res.state == "completed":
+        if not board:
+            pass
+        elif res.state == "completed":
             self.lab.task_update(task_id, "completed", result=result.get("answer"), usage=usage)
         elif res.state in ("canceled", "cancelled", "timeout"):
             self.lab.task_update(task_id, "cancelled", error=f"A2A task ended: {res.state}", usage=usage)
@@ -411,33 +516,62 @@ class Coordinator:
             "timeline": res.timeline,
             "usage": usage,
             "error": result.get("error"),
+            "answer": result.get("answer"),
         }
 
-    async def _run_phases(self, clients: dict[str, Any]) -> None:
-        while self.state["phase"] < len(PHASES) - 1:
+    def _adopt_study(self) -> None:
+        """After setup: the managed study the lead created becomes the collaboration's study."""
+        lead = self.ident[self.cfg["lead"]]
+        rows = self.lab.ledger.query(
+            "SELECT id, governance FROM studies WHERE actor = ? ORDER BY created DESC", (lead,)
+        )
+        managed = [r for r in rows if (r.get("governance") or {}).get("mode") == "managed"]
+        if not managed:
+            raise HypoTrekError("The setup phase did not create a study with managed governance.")
+        self.study_id = self.cfg["study_id"] = managed[0]["id"]
+
+    async def _run_phase(self, clients: dict[str, Any], phase: str) -> None:
+        work = plan_phase(self.lab, self.cfg, self.ident, phase)
+        self.log(f"phase {phase}: {len(work)} task(s)")
+        attempt = 1 + sum(1 for d in self.state["delegations"] if d["phase"] == phase)
+        done = await asyncio.gather(*(self._delegate(clients, phase, a, k, attempt) for a, k in work))
+        self.state["delegations"].extend(done)
+        if phase == "setup" and work:
+            self._adopt_study()
+        if phase == "report":
+            ans = next((d.get("answer") for d in done if d["state"] == "completed"), None)
+            self.state["final_answer"] = ans
+
+    async def _run_phases_until(self, clients: dict[str, Any], stop: str) -> None:
+        while self.state["phase"] != stop and self.state["phase"] in PHASES:
             if self._cancelled():
                 self.state["status"] = "cancelled"
                 return
-            phase = PHASES[self.state["phase"]]
-            work = plan_phase(self.lab, self.cfg, self.ident, phase)
-            self.log(f"phase {phase}: {len(work)} task(s)")
-            attempt = 1 + sum(1 for d in self.state["delegations"] if d["phase"] == phase)
-            done = await asyncio.gather(*(self._delegate(clients, phase, a, k, attempt) for a, k in work))
-            self.state["delegations"].extend(done)
+            phase = self.state["phase"]
+            await self._run_phase(clients, phase)
             if self._cancelled():
                 self.state["status"] = "cancelled"
                 self._save()
                 return
-            self.state["phase"] += 1
+            i = PHASES.index(phase) + 1
+            self.state["phase"] = PHASES[i] if i < len(PHASES) else "done"
             self._save()
+
+    async def _run_phases(self, clients: dict[str, Any]) -> None:
+        """The agents' phases up to the coordinator's own 'close' step."""
+        await self._run_phases_until(clients, "close")
 
     def close(self) -> dict[str, Any]:
         """The coordinator's own steps: holdout of the approved freeze, report, evidence bundle."""
         from hypotrek.evidence import export_bundle
 
         out: dict[str, Any] = {}
-        fz = self.lab.ledger.query(
-            "SELECT id, run_id FROM freezes WHERE study_id = ? AND status = 'approved'", (self.study_id,)
+        fz = (
+            self.lab.ledger.query(
+                "SELECT id, run_id FROM freezes WHERE study_id = ? AND status = 'approved'", (self.study_id,)
+            )
+            if self.study_id
+            else []
         )
         if fz and self.cfg.get("holdout", True):
             existing = self.lab.ledger.query(
@@ -458,6 +592,8 @@ class Coordinator:
                 out["holdout"] = he
         else:
             out["holdout"] = None
+        if self.study_id is None:
+            return {"holdout": None, "report": None, "evidence_bundle": None}
         out["report"] = self.lab.report(self.study_id)["path"]
         bundle = self.dir / f"{self.study_id}-evidence.zip"
         out["evidence_bundle"] = export_bundle(self.lab, self.study_id, bundle).get("path", str(bundle))
@@ -481,7 +617,13 @@ class Coordinator:
             (self.dir / "CANCEL").unlink()
         self.state["status"] = "running"
         self._save()
-        procs = start_endpoints(self.lab, self.study_id, self.state, self.secret)
+        result: dict[str, Any] = {"collab_id": self.collab_id}
+        if self.state["phase"] == "done":
+            result.update(self.state.get("result") or {})
+            result["status"] = self.state["status"] = "finished"
+            self._save()
+            return result
+        procs = start_endpoints(self.lab, self.collab_id, self.state, self.secret)
         clients: dict[str, Any] = {}
         try:
             for a in self.cfg["agents"]:
@@ -492,16 +634,24 @@ class Coordinator:
                 self.log(f"agent {a['name']}: card '{card.name}', skills {c.skills()}")
                 clients[a["name"]] = c
             await self._run_phases(clients)
+            if self.state["status"] != "cancelled" and self.state["phase"] == "close":
+                self.log("phase close")
+                self.state["close"] = self.close()
+                self.state["phase"] = "report"
+                self._save()
+            if self.state["status"] != "cancelled":
+                await self._run_phases_until(clients, "done")
         finally:
             for c in clients.values():
                 with contextlib.suppress(Exception):
                     await c.close()
             stop_endpoints(procs)
-        result: dict[str, Any] = {"study_id": self.study_id}
+        result["study_id"] = self.study_id
         if self.state["status"] != "cancelled":
-            self.log("phase close")
-            result.update(self.close())
-            self.state["phase"] = len(PHASES)
+            result.update(self.state.get("close") or {})
+            if self.cfg.get("answer_schema"):
+                result["final_answer"] = self.state.get("final_answer")
+            self.state["phase"] = "done"
             self.state["status"] = "finished"
         result["status"] = self.state["status"]
         result["usage"] = self.usage_summary()
@@ -513,16 +663,17 @@ class Coordinator:
         return asyncio.run(self.run_async())
 
 
-def status(lab: Lab, study_id: str) -> dict[str, Any]:
-    state, _ = load_state(lab, study_id)
-    ph = state["phase"]
+def status(lab: Lab, collab_id: str) -> dict[str, Any]:
+    state, _ = load_state(lab, collab_id)
+    study_id = state["config"].get("study_id")
     return {
+        "collab_id": collab_id,
         "study_id": study_id,
         "status": state["status"],
-        "phase": PHASES[ph] if ph < len(PHASES) else "done",
+        "phase": state["phase"],
         "agents": [{k: a[k] for k in ("name", "kind", "model")} for a in state["config"]["agents"]],
         "lead": state["config"]["lead"],
-        "tasks": lab.task_list(study_id),
+        "tasks": lab.task_list(study_id) if study_id else [],
         "delegations": [
             {k: d[k] for k in ("phase", "agent", "kind", "state", "seconds", "a2a_task_id")}
             for d in state["delegations"]

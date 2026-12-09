@@ -62,6 +62,9 @@ TASK_KINDS = {
     "replicate": "Re-run other agents' supported results with new seeds and review their findings.",
     "finalize": "Choose and freeze a final candidate with a written justification.",
     "solo": "Carry out a complete study alone.",
+    "setup": "Register the data and create the team's managed study.",
+    "revise": "Withdraw or revise own hypotheses that drew objections.",
+    "report": "Write the team's structured final answer after the confirmatory evaluation.",
 }
 
 # A runner executes one task: (task payload, cancel event) -> (answer dict or None, usage dict, error).
@@ -228,6 +231,15 @@ def serve(app: Starlette, host: str, port: int) -> None:
     uvicorn.run(app, host=host, port=port, log_level="warning")
 
 
+def _relative(path: str | None, root: Path) -> str | None:
+    if not path:
+        return path
+    try:
+        return Path(path).resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return Path(path).name
+
+
 def cli_runner(agent: Any, workroot: Path) -> Runner:
     """A runner that executes each task with a headless agent CLI (``adapters.run_cli_agent``)."""
     from hypotrek.collab import adapters
@@ -243,14 +255,17 @@ def cli_runner(agent: Any, workroot: Path) -> Runner:
         )
         wd = workroot / f"{payload.get('task_id') or 'task'}"
         lab = Path(payload["lab"]) if payload.get("lab") else None
-        out = adapters.run_cli_agent(cfg, payload["prompt"], wd, lab, cancel)
+        out = adapters.run_cli_agent(
+            cfg, payload["prompt"], wd, lab, cancel, schema=payload.get("answer_schema")
+        )
         usage = dict(out.usage)
         usage.update(
             {
                 "exit_code": out.exit_code,
                 "timed_out": out.timed_out,
                 "usage_limited": out.usage_limited,
-                "transcript": out.transcript,
+                # Relative to the endpoint's work folder: task records travel in evidence bundles.
+                "transcript": _relative(out.transcript, workroot),
             }
         )
         err = out.error

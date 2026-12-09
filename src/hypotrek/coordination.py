@@ -242,7 +242,8 @@ def brief(lab: Any, study_id: str, agent: str | None = None, since: str | None =
             {
                 "on": f"{r['target_type']}:{r['target_id']}",
                 "by": r["actor"],
-                "comments": _short(r["comments"], 240),
+                "comments": _short(r["comments"], 600),
+                "concerns": [_short(c, 300) for c in (r.get("concerns") or [])][:5],
             }
             for r in reviews
             if r["decision"] == "object"

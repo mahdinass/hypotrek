@@ -13,13 +13,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "agent_benchmark
 
 from prompts import METRIC_TEXT, PREDICTION_TEXT, SHARED
 
-PHASES = ["setup", "explore", "review", "confirm", "replicate", "finalize", "final_review", "report"]
+PHASES = [
+    "setup",
+    "explore",
+    "review",
+    "revise",
+    "re_review",
+    "confirm",
+    "replicate",
+    "finalize",
+    "final_review",
+    "report",
+]
 # Model evaluations each agent may spend in each phase (30 in total, as for one agent).
 PHASE_RUNS = {"explore": 10, "confirm": 3, "replicate": 2}
 PHASE_MINUTES = {
     "setup": 6,
     "explore": 15,
     "review": 8,
+    "revise": 6,
+    "re_review": 5,
     "confirm": 10,
     "replicate": 8,
     "finalize": 8,
@@ -69,6 +82,15 @@ Read `notes/{other}.md` and the scripts in `{other}/`. Write `reviews/{name}-on-
 claim {other} proposes, `APPROVE` or `OBJECT` with specific reasons (leakage, validation scheme,
 repeated entities, whether the difference can exceed fold noise, whether the claim goes beyond the
 evidence). Answer with a JSON summary.""",
+    "revise": """\
+## This phase: revise ({minutes} minutes, no model evaluations)
+Read `reviews/{other}-on-{name}.md`. For each of your claims that drew an objection, either drop it
+or replace it once with a revised claim (and its exact experiment) that answers the objection, in
+`notes/{name}.md` under "Revised claims". Do not run experiments. Answer with a JSON summary.""",
+    "re_review": """\
+## This phase: re-review ({minutes} minutes, no model evaluations)
+If `notes/{other}.md` has revised claims, add `APPROVE` or `OBJECT` for each, with specific reasons,
+to `reviews/{name}-on-{other}.md`. Otherwise change nothing. Answer with a JSON summary.""",
     "confirm": """\
 ## This phase: confirm ({minutes} minutes, at most {runs} model evaluations for you)
 Read `reviews/{other}-on-{name}.md`. Run the confirmation experiments for your claims that were
@@ -137,6 +159,16 @@ Review every hypothesis by {other} that is waiting for your review (`study_brief
 Inspect the evidence and call `review_submit` for each, approve or object, with specific reasons
 (leakage, validation scheme, repeated entities, whether the planned comparison can show the
 claimed effect). Answer with a JSON summary.""",
+    "revise": """\
+## This phase: revise ({minutes} minutes, no model evaluations)
+{other} objected to some of your confirmatory hypotheses (`study_brief` shows the objections). For
+each, withdraw it (`hypothesis_withdraw`) and either register one revised confirmatory hypothesis
+that answers the objection (`hypothesis_propose` with parent_id=<the old id> and a plan) or,
+if the objection is right and cannot be answered, nothing. Answer with a JSON summary.""",
+    "re_review": """\
+## This phase: re-review ({minutes} minutes, no model evaluations)
+Review every revised hypothesis by {other} that is waiting for your review with `review_submit`,
+approve or object, with specific reasons. Answer with a JSON summary.""",
     "confirm": """\
 ## This phase: confirm ({minutes} minutes, at most {runs} model evaluations for you)
 For each of your confirmatory hypotheses that {other} approved: launch exactly its registered

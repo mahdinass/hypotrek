@@ -185,6 +185,11 @@ def run_task(payload: dict[str, Any], cancel: threading.Event, token: str | None
         )
         return _answer("Froze the final candidate.", freeze_ids=[fz["freeze_id"]], run_ids=[best])
 
+    if kind == "report":
+        st = lab.study_status(sid)
+        fz = (st.get("final_candidate") or [{}])[0]
+        return {"final_run_id": fz.get("run_id"), "summary": "Final answer of the scripted team."}
+
     raise ValueError(f"The scripted agent does not handle '{kind}' tasks.")
 
 

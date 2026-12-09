@@ -56,7 +56,7 @@ ANSWER_SCHEMA: dict[str, Any] = {
     },
 }
 
-USAGE_LIMIT_MARKERS = ("usage limit", "rate limit reached", "5-hour limit", "limit reached")
+USAGE_LIMIT_MARKERS = ("usage limit", "rate limit reached", "5-hour limit", "limit reached", "hit your")
 
 
 @dataclass
@@ -111,7 +111,9 @@ def hypotrek_mcp_server(lab_root: Path, token: str | None, home: Path | None = N
     }
 
 
-def claude_command(cfg: AgentConfig, workdir: Path, prompt: str, lab_root: Path | None) -> list[str]:
+def claude_command(
+    cfg: AgentConfig, workdir: Path, prompt: str, lab_root: Path | None, schema: dict[str, Any] | None = None
+) -> list[str]:
     exe = shutil.which("claude") or "claude"
     cmd = [
         exe,
@@ -121,7 +123,7 @@ def claude_command(cfg: AgentConfig, workdir: Path, prompt: str, lab_root: Path 
         "stream-json",
         "--verbose",
         "--json-schema",
-        json.dumps(ANSWER_SCHEMA),
+        json.dumps(schema or ANSWER_SCHEMA),
         "--setting-sources",
         "project",
         "--strict-mcp-config",
@@ -144,9 +146,15 @@ def claude_command(cfg: AgentConfig, workdir: Path, prompt: str, lab_root: Path 
     return cmd
 
 
-def codex_command(cfg: AgentConfig, workdir: Path, lab_root: Path | None) -> list[str]:
+def codex_command(
+    cfg: AgentConfig,
+    workdir: Path,
+    lab_root: Path | None,
+    schema: dict[str, Any] | None = None,
+    cwd: Path | None = None,
+) -> list[str]:
     exe = shutil.which("codex") or "codex"
-    (workdir / "schema.json").write_text(json.dumps(ANSWER_SCHEMA, indent=2), encoding="utf-8")
+    (workdir / "schema.json").write_text(json.dumps(schema or ANSWER_SCHEMA, indent=2), encoding="utf-8")
     cmd = [
         exe,
         "exec",
@@ -159,7 +167,7 @@ def codex_command(cfg: AgentConfig, workdir: Path, lab_root: Path | None) -> lis
         "-o",
         str(workdir / "answer_raw.txt"),
         "-C",
-        str(workdir),
+        str(cwd or workdir),
         "-c",
         'approval_policy="never"',
         "-c",
@@ -277,8 +285,15 @@ def run_cli_agent(
     workdir: Path,
     lab_root: Path | None,
     cancel: threading.Event | None = None,
+    cwd: Path | None = None,
+    schema: dict[str, Any] | None = None,
 ) -> TaskOutcome:
-    """Run one headless agent session to completion, timeout or cancellation."""
+    """Run one headless agent session to completion, timeout or cancellation.
+
+    ``workdir`` holds the session's prompt, transcript and logs; the agent runs in ``cwd`` (default:
+    ``workdir``), which agents of a team in ``shell`` mode can share. ``schema`` replaces the
+    default answer schema.
+    """
     workdir.mkdir(parents=True, exist_ok=True)
     (workdir / "prompt.md").write_text(prompt, encoding="utf-8")
     env = dict(os.environ)
@@ -286,9 +301,9 @@ def run_cli_agent(
         env.pop(k, None)
     env.update(cfg.extra_env)
     if cfg.kind == "claude":
-        cmd, stdin = claude_command(cfg, workdir, prompt, lab_root), subprocess.DEVNULL
+        cmd, stdin = claude_command(cfg, workdir, prompt, lab_root, schema), subprocess.DEVNULL
     elif cfg.kind == "codex":
-        cmd, stdin = codex_command(cfg, workdir, lab_root), subprocess.PIPE
+        cmd, stdin = codex_command(cfg, workdir, lab_root, schema, cwd), subprocess.PIPE
     else:
         raise ValueError(f"Unknown agent kind '{cfg.kind}'")
     transcript = workdir / "transcript.jsonl"
@@ -296,7 +311,7 @@ def run_cli_agent(
     timed_out = cancelled = False
     with open(transcript, "wb") as out, open(workdir / "stderr.log", "wb") as err:
         kwargs: dict[str, Any] = {
-            "cwd": str(workdir),
+            "cwd": str(cwd or workdir),
             "env": env,
             "stdout": out,
             "stderr": err,

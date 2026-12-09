@@ -198,7 +198,7 @@ def test_two_agents_collaborate_end_to_end_over_a2a(lab: Lab) -> None:
         orchestrator.AgentSpec("alpha", "scripted", timeout_minutes=5),
         orchestrator.AgentSpec("beta", "scripted", timeout_minutes=5),
     ]
-    setup = orchestrator.init_collaboration(lab, sid, agents)
+    setup = orchestrator.init_collaboration(lab, sid, agents, answer_schema={"type": "object"})
     secrets = json.loads((Path(setup["collab_dir"]) / "secrets.json").read_text(encoding="utf-8"))
     assert setup["lead"] == "alpha" and len(secrets["agents"]) == 2
     with pytest.raises(Exception, match="already has a collaboration"):
@@ -217,6 +217,7 @@ def test_two_agents_collaborate_end_to_end_over_a2a(lab: Lab) -> None:
         "replicate",
         "finalize",
         "freeze_review",
+        "report",
     }
 
     # The board mirrors every A2A task, attributed to the agent that did it.
@@ -241,6 +242,8 @@ def test_two_agents_collaborate_end_to_end_over_a2a(lab: Lab) -> None:
     # The coordinator evaluated the frozen candidate once, then wrote the report and the bundle.
     assert result["holdout"]["status"] == "succeeded"
     assert result["holdout"]["run_id"] == st["final_candidate"][0]["run_id"]
+    # The lead's structured final answer comes after the holdout, in the 'report' phase.
+    assert result["final_answer"]["final_run_id"] == st["final_candidate"][0]["run_id"]
     report = Path(result["report"]).read_text(encoding="utf-8")
     for section in ("## Collaboration and governance", "### Reviews", "### Replication", "### Task board"):
         assert section in report
@@ -299,3 +302,47 @@ def test_collaboration_needs_managed_governance_and_two_agents(lab: Lab) -> None
         orchestrator.init_collaboration(
             lab, sid, [orchestrator.AgentSpec("a", "scripted"), orchestrator.AgentSpec("a", "scripted")]
         )
+
+
+def test_a_collaboration_without_a_study_starts_with_the_leads_setup(lab: Lab) -> None:
+    agents = [orchestrator.AgentSpec("lead", "scripted"), orchestrator.AgentSpec("partner", "scripted")]
+    setup = orchestrator.init_collaboration(
+        lab, None, agents, lead="lead", answer_schema={"type": "object"}, collab_id="cb_setup1"
+    )
+    state, secret = orchestrator.load_state(lab, "cb_setup1")
+    assert state["phase"] == "setup" and setup["collab_id"] == "cb_setup1"
+    cfg, ident = state["config"], {a: v["identity"] for a, v in secret["agents"].items()}
+    assert orchestrator.plan_phase(lab, cfg, ident, "setup") == [("lead", "setup")]
+    assert orchestrator.plan_phase(lab, cfg, ident, "report") == [("lead", "report")]
+
+    # The lead creates the managed study under its own identity, as its setup task would.
+    as_lead = Lab.open(lab.root, create=False)
+    as_lead.authenticate(secret["agents"]["lead"]["lab_token"])
+    as_lead.register_dataset("iris", "sklearn:iris")
+    sid = as_lead.create_study("S", "o", "iris", "accuracy", governance_settings="managed")["study_id"]
+
+    coord = orchestrator.Coordinator(lab.root, "cb_setup1", log=lambda m: None)
+    assert coord.study_id is None
+    coord._adopt_study()
+    assert coord.study_id == sid == coord.cfg["study_id"]
+    assert orchestrator.plan_phase(lab, coord.cfg, ident, "explore") == [
+        ("lead", "explore"),
+        ("partner", "explore"),
+    ]
+    # Without a final-answer schema there is no report phase.
+    cfg2 = {**coord.cfg, "answer_schema": None}
+    assert orchestrator.plan_phase(lab, cfg2, ident, "report") == []
+
+
+def test_legacy_state_files_with_a_phase_index_still_load(lab: Lab) -> None:
+    lab.register_dataset("iris", "sklearn:iris")
+    sid = lab.create_study("C", "o", "iris", "accuracy", governance_settings="managed")["study_id"]
+    agents = [orchestrator.AgentSpec("a", "scripted"), orchestrator.AgentSpec("b", "scripted")]
+    setup = orchestrator.init_collaboration(lab, sid, agents)
+    p = Path(setup["collab_dir"]) / "state.json"
+    st = json.loads(p.read_text(encoding="utf-8"))
+    st["phase"] = 2
+    del st["config"]["collab_id"]
+    p.write_text(json.dumps(st), encoding="utf-8")
+    state, _ = orchestrator.load_state(lab, sid)
+    assert state["phase"] == "confirm" and state["config"]["collab_id"] == sid
