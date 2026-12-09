@@ -1,4 +1,5 @@
-"""Command line interface: ``hypotrek serve | init | status | report | verify | doctor | setup``."""
+"""Command line interface: ``hypotrek serve | init | status | report | verify | doctor | setup | agents |
+collab | a2a | evidence``."""
 
 from __future__ import annotations
 
@@ -147,6 +148,153 @@ def cmd_setup(args: argparse.Namespace) -> int:
     return 0
 
 
+# ----------------------------------------------------------------------------------------------
+# Agent identities
+# ----------------------------------------------------------------------------------------------
+def cmd_agents_add(args: argparse.Namespace) -> int:
+    lab = _lab(args)
+    out = lab.add_agent(args.name, args.capabilities.split(","), provider=args.provider)
+    print(f"Agent '{out['name']}' registered with capabilities {out['capabilities']}.")
+    print("Its token is shown once. Give it to that agent's MCP server as HYPOTREK_AGENT_TOKEN:\n")
+    print(f"  {out['token']}")
+    return 0
+
+
+def cmd_agents_list(args: argparse.Namespace) -> int:
+    print(json.dumps(_lab(args).list_agents(), indent=2, default=str))
+    return 0
+
+
+def cmd_agents_revoke(args: argparse.Namespace) -> int:
+    from hypotrek import governance
+
+    print(json.dumps(governance.revoke_agent(_lab(args), args.name), indent=2))
+    return 0
+
+
+# ----------------------------------------------------------------------------------------------
+# Collaborative studies
+# ----------------------------------------------------------------------------------------------
+def _parse_agent(text: str):
+    """``name=kind[:model]``, for example ``claude=claude:opus`` or ``codex=codex:gpt-6.1-sol``."""
+    from hypotrek.collab.orchestrator import AgentSpec
+    from hypotrek.errors import HypoTrekError
+
+    name, _, rest = text.partition("=")
+    kind, _, model = rest.partition(":")
+    if not name or kind not in ("claude", "codex", "scripted"):
+        raise HypoTrekError(
+            f"--agent takes name=kind[:model] with kind claude, codex or scripted; got '{text}'"
+        )
+    return AgentSpec(name=name, kind=kind, model=model or None)
+
+
+def cmd_collab_start(args: argparse.Namespace) -> int:
+    from hypotrek.collab import orchestrator as orch
+
+    lab = _lab(args)
+    sid = args.study
+    if sid is None:
+        if not (args.dataset and args.title and args.objective):
+            print("error: give --study, or --dataset, --title and --objective to create one", file=sys.stderr)
+            return 2
+        budget = {}
+        if args.max_runs:
+            budget["max_runs"] = args.max_runs
+        if args.compute_hours:
+            budget["max_compute_seconds"] = int(args.compute_hours * 3600)
+        sid = lab.create_study(
+            args.title,
+            args.objective,
+            args.dataset,
+            args.metric,
+            budget or None,
+            governance_settings="managed",
+        )["study_id"]
+        print(f"Created study {sid} with managed governance.")
+    agents = [_parse_agent(a) for a in args.agent]
+    for a in agents:
+        a.timeout_minutes = args.task_minutes
+    out = orch.init_collaboration(
+        lab, sid, agents, args.lead, args.max_exploration_runs, args.max_hypotheses, not args.no_holdout
+    )
+    print(json.dumps(out, indent=2))
+    if args.no_run:
+        print(f"Run it with: hypotrek collab resume {sid}")
+        return 0
+    return _collab_run(args, sid)
+
+
+def _collab_run(args: argparse.Namespace, study_id: str) -> int:
+    from hypotrek.collab.orchestrator import Coordinator
+
+    result = Coordinator(_lab(args).root, study_id).run()
+    print(json.dumps(result, indent=2, default=str))
+    return 0 if result["status"] == "finished" else 1
+
+
+def cmd_collab_resume(args: argparse.Namespace) -> int:
+    return _collab_run(args, args.study)
+
+
+def cmd_collab_status(args: argparse.Namespace) -> int:
+    from hypotrek.collab import orchestrator as orch
+
+    data = orch.status(_lab(args), args.study)
+    if not args.verbose:
+        data["tasks"] = [
+            {k: t.get(k) for k in ("id", "kind", "assigned_to", "status")} for t in data["tasks"]
+        ]
+    print(json.dumps(data, indent=2, default=str))
+    return 0
+
+
+def cmd_collab_cancel(args: argparse.Namespace) -> int:
+    from hypotrek.collab import orchestrator as orch
+
+    print(json.dumps(orch.request_cancel(_lab(args), args.study), indent=2))
+    return 0
+
+
+def cmd_a2a_serve(args: argparse.Namespace) -> int:
+    """Serve one agent of a collaboration as an A2A endpoint (started by the coordinator)."""
+    import os
+
+    from hypotrek.collab import a2a_server
+    from hypotrek.collab import orchestrator as orch
+
+    lab = _lab(args)
+    state, _ = orch.load_state(lab, args.study)
+    spec = next((a for a in state["config"]["agents"] if a["name"] == args.agent), None)
+    if spec is None:
+        print(f"error: no agent '{args.agent}' in this collaboration", file=sys.stderr)
+        return 2
+    a2a_token = os.environ.get("HYPOTREK_A2A_TOKEN", "")
+    lab_token = os.environ.get("HYPOTREK_AGENT_TOKEN", "")
+    if spec["kind"] == "scripted":
+        from hypotrek.collab import scripted
+
+        runner = scripted.runner(lab_token)
+    else:
+        from hypotrek.collab.adapters import AgentConfig
+
+        cfg = AgentConfig(
+            name=args.agent,
+            kind=spec["kind"],
+            model=spec.get("model"),
+            token=lab_token,
+            timeout_minutes=spec["timeout_minutes"],
+            reasoning_effort=spec.get("reasoning_effort", "medium"),
+        )
+        runner = a2a_server.cli_runner(cfg, orch.collab_dir(lab, args.study) / "work" / args.agent)
+    port = int(spec["port"])
+    url = f"http://127.0.0.1:{port}/"
+    desc = f"HypoTrek research agent '{args.agent}' ({spec['kind']} {spec.get('model') or ''})".strip()
+    app = a2a_server.build_app(args.agent, desc, url, a2a_token, runner)
+    a2a_server.serve(app, "127.0.0.1", port)
+    return 0
+
+
 def _quote(s: str) -> str:
     return f'"{s}"' if " " in s else s
 
@@ -193,6 +341,70 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_parser("key", help="Print this lab's public key fingerprint").set_defaults(func=cmd_evidence_key)
     for action in ev.choices.values():
         action.add_argument("--lab", dest="lab", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+
+    p = sub.add_parser("agents", help="Register, list or revoke agent identities")
+    ag = p.add_subparsers(dest="agents_command", required=True)
+    e = ag.add_parser("add", help="Register an agent and print its token (shown once)")
+    e.add_argument("name")
+    e.add_argument(
+        "--capabilities",
+        default="hypothesize,experiment,review,replicate",
+        help="Comma-separated: coordinate, hypothesize, experiment, review, replicate",
+    )
+    e.add_argument("--provider", help="For example claude or codex")
+    e.set_defaults(func=cmd_agents_add)
+    ag.add_parser("list", help="List agent identities").set_defaults(func=cmd_agents_list)
+    e = ag.add_parser("revoke", help="Revoke an agent's token")
+    e.add_argument("name")
+    e.set_defaults(func=cmd_agents_revoke)
+    for action in ag.choices.values():
+        action.add_argument("--lab", dest="lab", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+
+    p = sub.add_parser("collab", help="Run a collaborative multi-agent study")
+    co = p.add_subparsers(dest="collab_command", required=True)
+    e = co.add_parser("start", help="Set up a collaboration (and a managed study) and run it")
+    e.add_argument("--study", help="An existing study with managed governance")
+    e.add_argument("--dataset", help="Dataset id or name, to create a new study")
+    e.add_argument("--title")
+    e.add_argument("--objective")
+    e.add_argument("--metric")
+    e.add_argument("--max-runs", type=int, help="Study run budget")
+    e.add_argument("--compute-hours", type=float, help="Study compute budget")
+    e.add_argument(
+        "--agent",
+        action="append",
+        required=True,
+        help="name=kind[:model], kind claude, codex or scripted; give at least two",
+    )
+    e.add_argument("--lead", help="The agent that freezes the final candidate (default: the first)")
+    e.add_argument("--task-minutes", type=float, default=40, help="Deadline for each delegated task")
+    e.add_argument("--max-exploration-runs", type=int, default=6)
+    e.add_argument("--max-hypotheses", type=int, default=2)
+    e.add_argument(
+        "--no-holdout", action="store_true", help="Do not evaluate the frozen candidate on the holdout"
+    )
+    e.add_argument("--no-run", action="store_true", help="Only set it up")
+    e.set_defaults(func=cmd_collab_start)
+    e = co.add_parser("resume", help="Run a collaboration from its first unfinished phase")
+    e.add_argument("study")
+    e.set_defaults(func=cmd_collab_resume)
+    e = co.add_parser("status", help="Phase, tasks and delegations of a collaboration")
+    e.add_argument("study")
+    e.add_argument("-v", "--verbose", action="store_true")
+    e.set_defaults(func=cmd_collab_status)
+    e = co.add_parser("cancel", help="Ask a running coordinator to cancel its tasks and stop")
+    e.add_argument("study")
+    e.set_defaults(func=cmd_collab_cancel)
+    for action in co.choices.values():
+        action.add_argument("--lab", dest="lab", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+
+    p = sub.add_parser("a2a", help="A2A endpoints (needs the 'a2a' extra)")
+    aa = p.add_subparsers(dest="a2a_command", required=True)
+    e = aa.add_parser("serve", help="Serve one collaboration agent over A2A on loopback")
+    e.add_argument("--study", required=True)
+    e.add_argument("--agent", required=True)
+    e.add_argument("--lab", dest="lab", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    e.set_defaults(func=cmd_a2a_serve)
 
     p = sub.add_parser("setup", help="Print the commands that register HypoTrek with an agent")
     p.add_argument("client", choices=["claude", "codex"])

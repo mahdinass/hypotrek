@@ -24,13 +24,15 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from hypotrek import __version__, audit, datasets, metrics, models, stats
+from hypotrek import __version__, audit, datasets, governance, metrics, models, stats
 from hypotrek.errors import BudgetExceededError, HypoTrekError, IntegrityError, NotFoundError
 from hypotrek.ledger import Ledger
+from hypotrek.ledger import _decode as _decode_row
 from hypotrek.paths import LabPaths, resolve_lab_root
 from hypotrek.security import LabKeys, hypotrek_home
 from hypotrek.util import (
     canonical_json,
+    dumps,
     jaccard,
     new_id,
     now_iso,
@@ -51,6 +53,7 @@ HEARTBEAT_STALE_SECONDS = 90
 ACTIVE = ("queued", "running")
 ROLES = ("baseline", "candidate", "ablation", "exploration", "replication")
 EXPECTATIONS = ("improvement", "degradation", "no_improvement")
+HYPOTHESIS_KINDS = ("exploratory", "confirmatory")
 VERDICTS = ("supported", "refuted", "inconclusive")
 CLOSED = (*VERDICTS, "withdrawn")
 NOTE_KINDS = ("observation", "idea", "question", "decision", "todo")
@@ -113,6 +116,16 @@ class Lab:
         self.actor = actor
         self.home = hypotrek_home()  # where this lab's key was found; passed on to workers
         self.ledger = Ledger(self.paths.db, keys)
+        # The authenticated agent identity (a row of the agents table), when the caller presented a
+        # token. Without one, ``actor`` is attribution only, as in HypoTrek 0.2.
+        self.agent: dict[str, Any] | None = None
+
+    def authenticate(self, token: str) -> dict[str, Any]:
+        """Act as the registered agent that owns ``token`` from now on."""
+        agent = governance.authenticate(self, token)
+        self.agent = agent
+        self.actor = agent["name"]
+        return agent
 
     # ------------------------------------------------------------------
     # Construction
@@ -535,8 +548,10 @@ class Lab:
         dataset: str,
         metric: str | None = None,
         budget: dict[str, Any] | None = None,
+        governance_settings: dict[str, Any] | str | None = None,
     ) -> dict[str, Any]:
         ds = self._dataset(dataset)
+        gov = governance.normalize(governance_settings)
         metric = metric or metrics.DEFAULT_METRIC[ds["task"]]
         if metric not in metrics.metrics_for(ds["task"]):
             raise HypoTrekError(
@@ -556,6 +571,7 @@ class Lab:
             "dataset_id": ds["id"],
             "metric": metric,
             "budget": b,
+            "governance": gov,
             "status": "active",
             "created": now_iso(),
             "actor": self.actor,
@@ -573,6 +589,7 @@ class Lab:
                     "dataset_id": ds["id"],
                     "metric": metric,
                     "budget": b,
+                    "governance": gov,
                 },
             )
         return {
@@ -581,6 +598,7 @@ class Lab:
             "primary_metric": metric,
             "higher_is_better": metrics.higher_is_better(metric),
             "budget": b,
+            "governance": gov,
             "protocol": (
                 "The primary metric is fixed for this study. All runs are scored on the dataset's frozen "
                 f"CV folds ({ds['split']['cv']}). Start with baselines (role='baseline'), then propose "
@@ -588,51 +606,145 @@ class Lab:
             ),
         }
 
-    def _budget_usage(self, study: dict[str, Any]) -> dict[str, Any]:
-        sid = study["id"]
-        runs = self.ledger.scalar("SELECT COUNT(*) FROM runs WHERE study_id = ?", (sid,)) or 0
-        compute = (
-            self.ledger.scalar(
-                "SELECT COALESCE(SUM(compute_seconds), 0) FROM runs WHERE study_id = ?", (sid,)
-            )
-            or 0.0
-        )
-        compute += (
-            self.ledger.scalar(
-                "SELECT COALESCE(SUM(compute_seconds), 0) FROM holdout_evals WHERE study_id = ?", (sid,)
-            )
-            or 0.0
-        )
-        holdouts = (
-            self.ledger.scalar(
-                "SELECT COUNT(*) FROM holdout_evals WHERE study_id = ? AND status != 'failed'", (sid,)
-            )
-            or 0
-        )
-        # The holdout belongs to the data, not to the study: evaluations by every study on this dataset
-        # (or on any registered dataset sharing its rows) count against the same limit, so opening a
-        # new study does not buy fresh looks at the holdout.
-        lineage = self._lineage_datasets(self._dataset(study["dataset_id"]))
+    # Compute accounting. A finished job (run, holdout evaluation or model export, whatever its
+    # outcome) is charged the seconds it actually used; a queued or running job holds a reservation
+    # of its maximum (its timeout) until it finishes. Admission compares limits with spent plus
+    # reserved seconds inside the write transaction, so concurrent launches, from any number of
+    # processes, can never commit more compute than the budget allows.
+    _JOB_TABLES = ("runs", "holdout_evals", "models")
+
+    def _compute(self, con: Any, study_id: str | None = None) -> tuple[float, float]:
+        spent = reserved = 0.0
+        where, params = ("study_id = ? AND ", (study_id,)) if study_id else ("", ())
+        for t in self._JOB_TABLES:
+            row = con.execute(
+                f"SELECT COALESCE(SUM(CASE WHEN status IN ('queued','running') THEN 0 ELSE compute_seconds END), 0), "
+                f"COALESCE(SUM(CASE WHEN status IN ('queued','running') THEN COALESCE(reserved_seconds, 0) ELSE 0 END), 0) "
+                f"FROM {t} WHERE {where}1",
+                params,
+            ).fetchone()
+            spent += float(row[0] or 0)
+            reserved += float(row[1] or 0)
+        return spent, reserved
+
+    def _holdout_used(self, con: Any, study: dict[str, Any]) -> tuple[int, int]:
+        """Holdout evaluations (not failed) by this study and by every study on the same data lineage."""
+        own = con.execute(
+            "SELECT COUNT(*) FROM holdout_evals WHERE study_id = ? AND status != 'failed'", (study["id"],)
+        ).fetchone()[0]
+        ds = con.execute("SELECT id, lineage FROM datasets WHERE id = ?", (study["dataset_id"],)).fetchone()
+        key = ds["lineage"] or ds["id"]
+        lineage = [
+            r[0] for r in con.execute("SELECT id FROM datasets WHERE id = ? OR lineage = ?", (key, key))
+        ]
         marks = ",".join("?" for _ in lineage)
-        shared = (
-            self.ledger.scalar(
-                "SELECT COUNT(*) FROM holdout_evals h JOIN studies s ON s.id = h.study_id "
-                f"WHERE s.dataset_id IN ({marks}) AND h.status != 'failed'",
-                lineage,
-            )
-            or 0
-        )
+        shared = con.execute(
+            "SELECT COUNT(*) FROM holdout_evals h JOIN studies s ON s.id = h.study_id "
+            f"WHERE s.dataset_id IN ({marks}) AND h.status != 'failed'",
+            lineage,
+        ).fetchone()[0]
+        return int(own), int(shared)
+
+    def _usage_in(self, con: Any, study: dict[str, Any]) -> dict[str, Any]:
+        sid = study["id"]
         b = study["budget"]
+        by_status = {
+            r[0]: r[1]
+            for r in con.execute(
+                "SELECT status, COUNT(*) FROM runs WHERE study_id = ? GROUP BY status", (sid,)
+            )
+        }
+        runs = sum(by_status.values())
+        spent, reserved = self._compute(con, sid)
+        own, shared = self._holdout_used(con, study)
         hold: dict[str, Any] = {"used": shared, "limit": b["max_holdout_evaluations"]}
-        if shared != holdouts:
-            hold["used_by_this_study"] = holdouts
+        if shared != own:
+            hold["used_by_this_study"] = own
             hold["note"] = "Counts evaluations by all studies on this data, which share one holdout."
         return {
-            "runs": {"used": runs, "limit": b["max_runs"]},
-            "compute_seconds": {"used": round(float(compute), 1), "limit": b["max_compute_seconds"]},
+            # Every launched run counts, whatever its outcome (failed and cancelled runs included).
+            "runs": {"used": runs, "limit": b["max_runs"], "by_status": by_status},
+            "compute_seconds": {
+                "used": round(spent, 1),
+                "reserved": round(reserved, 1),
+                "limit": b["max_compute_seconds"],
+                "available": round(max(0.0, b["max_compute_seconds"] - spent - reserved), 1),
+            },
             "holdout_evaluations": hold,
             "run_timeout_seconds": b["run_timeout_seconds"],
         }
+
+    def _budget_usage(self, study: dict[str, Any]) -> dict[str, Any]:
+        with self.ledger.read() as con:
+            return self._usage_in(con, study)
+
+    def _lab_limits(self) -> dict[str, Any]:
+        return dict(self.settings.get("lab_limits") or {})
+
+    def _lab_available(self, con: Any) -> tuple[float, int | None]:
+        """Lab-wide compute seconds still available (inf without a limit) and runs left (None)."""
+        lim = self._lab_limits()
+        compute = math.inf
+        if lim.get("max_compute_seconds") is not None:
+            spent, reserved = self._compute(con)
+            compute = float(lim["max_compute_seconds"]) - spent - reserved
+        runs_left = None
+        if lim.get("max_runs") is not None:
+            runs_left = int(lim["max_runs"]) - int(con.execute("SELECT COUNT(*) FROM runs").fetchone()[0])
+        return compute, runs_left
+
+    def _reserve(self, con: Any, study: dict[str, Any], requested: float, what: str) -> int:
+        """Seconds a new job may reserve, or BudgetExceededError. Call inside the write transaction."""
+        usage = self._usage_in(con, study)
+        study_left = usage["compute_seconds"]["available"]
+        lab_left, _ = self._lab_available(con)
+        if study_left <= 5:
+            raise BudgetExceededError(
+                f"Compute budget exhausted ({study['budget']['max_compute_seconds']} s; "
+                f"{usage['compute_seconds']['used']} s spent and {usage['compute_seconds']['reserved']} s "
+                f"reserved by queued or running jobs). The {what} was not started."
+            )
+        if lab_left <= 5:
+            raise BudgetExceededError(
+                f"The lab-wide compute limit ({self._lab_limits()['max_compute_seconds']} s across all "
+                f"studies) is exhausted. The {what} was not started."
+            )
+        return int(min(requested, study_left, lab_left))
+
+    # Idempotency: a retried call (for example a re-delivered A2A message) with the same key returns
+    # the original result instead of acting twice. Keys are scoped per actor.
+    def _idem_check(self, con: Any, key: str | None, operation: str, request: dict[str, Any]) -> str | None:
+        if not key:
+            return None
+        rh = sha256_text(canonical_json({"operation": operation, "request": request}))
+        row = con.execute(
+            "SELECT * FROM idempotency WHERE actor = ? AND key = ?", (self.actor, key)
+        ).fetchone()
+        if row is None:
+            return None
+        if row["operation"] != operation or row["request_hash"] != rh:
+            raise IntegrityError(
+                f"The idempotency key '{key}' was already used by {self.actor} for a different request "
+                f"({row['operation']} -> {row['entity_id']}). Use a new key for a new request."
+            )
+        return row["entity_id"]
+
+    def _idem_store(
+        self, con: Any, key: str | None, operation: str, request: dict[str, Any], entity_id: str
+    ) -> None:
+        if not key:
+            return
+        con.execute(
+            "INSERT INTO idempotency(actor, key, operation, request_hash, entity_id, created) VALUES (?,?,?,?,?,?)",
+            (
+                self.actor,
+                key,
+                operation,
+                sha256_text(canonical_json({"operation": operation, "request": request})),
+                entity_id,
+                now_iso(),
+            ),
+        )
 
     def list_studies(self) -> list[dict[str, Any]]:
         out = []
@@ -778,7 +890,14 @@ class Lab:
                     for h in hyps
                 ],
                 "findings": [
-                    {"finding_id": f["id"], "statement": f["statement"], "confidence": f["confidence"]}
+                    {
+                        "finding_id": f["id"],
+                        "statement": f["statement"],
+                        "confidence": f["confidence"],
+                        "status": governance.finding_state(self, f)["state"]
+                        if governance.managed(s)
+                        else (f.get("status") or "recorded"),
+                    }
                     for f in findings
                 ],
                 "recent_notes": [{"kind": n["kind"], "text": n["text"], "actor": n["actor"]} for n in notes],
@@ -798,6 +917,18 @@ class Lab:
                         **({s["metric"]: h["metrics"].get(s["metric"])} if h["metrics"] else {}),
                     }
                     for h in holdouts
+                ],
+                "governance": governance.settings(s),
+                "reviews_pending": [
+                    {"hypothesis_id": h["id"], "by": h["actor"]}
+                    for h in hyps
+                    if h.get("review_status") == "pending"
+                ],
+                "final_candidate": [
+                    {"freeze_id": f["id"], "run_id": f["run_id"], "status": f["status"], "by": f["actor"]}
+                    for f in self.ledger.query(
+                        "SELECT * FROM freezes WHERE study_id = ? ORDER BY created", (study_id,)
+                    )
                 ],
                 "hints": hints,
             }
@@ -836,8 +967,14 @@ class Lab:
         min_effect: float = 0.0,
         metric: str | None = None,
         parent_id: str | None = None,
+        kind: str = "exploratory",
+        plan: dict[str, Any] | None = None,
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         s = self._study(study_id)
+        governance.require(self, s, "hypothesize", "register hypotheses")
+        if kind not in HYPOTHESIS_KINDS:
+            raise HypoTrekError(f"kind must be one of {HYPOTHESIS_KINDS}")
         if expect not in EXPECTATIONS:
             raise HypoTrekError(f"expect must be one of {EXPECTATIONS}")
         if len(statement.strip()) < 15:
@@ -850,6 +987,24 @@ class Lab:
             raise HypoTrekError("min_effect must be a non-negative number")
         if parent_id:
             self._hypothesis(parent_id)
+        binding: dict[str, Any] | None = None
+        if kind == "confirmatory":
+            if plan is None and governance.managed(s):
+                raise HypoTrekError(
+                    "In a managed study a confirmatory hypothesis must be registered with its plan: "
+                    "plan={'candidate': {...experiment_run arguments...}, 'reference_run': '<run id>'}."
+                )
+            if plan is not None:
+                binding = governance.bind_confirmatory(self, s, plan)
+        elif plan is not None:
+            raise HypoTrekError("plan binds a confirmatory test; exploratory hypotheses do not take one.")
+        review_status = (
+            "pending"
+            if kind == "confirmatory"
+            and governance.managed(s)
+            and governance.settings(s).get("independent_review")
+            else "not_required"
+        )
         similar = []
         for h in self.ledger.query(
             "SELECT h.*, s.dataset_id FROM hypotheses h JOIN studies s ON s.id = h.study_id"
@@ -882,25 +1037,70 @@ class Lab:
             "created": ts,
             "updated": ts,
             "actor": self.actor,
+            "kind": kind,
+            "binding": binding,
+            "review_status": review_status,
+        }
+        request = {
+            "study_id": study_id,
+            "statement": row["statement"],
+            "prediction": prediction,
+            "kind": kind,
+            "binding": binding,
         }
         with self.ledger.tx() as con:
-            self.ledger.insert(con, "hypotheses", row)
-            self.ledger.append_event(
-                con,
-                self.actor,
-                "hypothesis.proposed",
-                hid,
-                {"study_id": study_id, "statement": row["statement"], "prediction": prediction},
-            )
+            replay = self._idem_check(con, idempotency_key, "propose_hypothesis", request)
+            if replay is None:
+                if binding is not None:
+                    # A confirmatory test must be registered before its result can be known.
+                    seen = con.execute(
+                        "SELECT id FROM runs WHERE study_id = ? AND fingerprint = ? LIMIT 1",
+                        (study_id, binding["candidate_fingerprint"]),
+                    ).fetchone()
+                    if seen is not None:
+                        raise IntegrityError(
+                            f"The planned candidate experiment was already run ({seen['id']}), so its result "
+                            "may be known. Register this hypothesis as exploratory, or plan a new experiment."
+                        )
+                self.ledger.insert(con, "hypotheses", row)
+                self._idem_store(con, idempotency_key, "propose_hypothesis", request, hid)
+                self.ledger.append_event(
+                    con,
+                    self.actor,
+                    "hypothesis.proposed",
+                    hid,
+                    {
+                        "study_id": study_id,
+                        "statement": row["statement"],
+                        "prediction": prediction,
+                        "kind": kind,
+                        "binding": binding,
+                        "review_status": review_status,
+                    },
+                )
+        if replay is not None:
+            return {"hypothesis_id": replay, "idempotent_replay": True}
         out: dict[str, Any] = {
             "hypothesis_id": hid,
+            "kind": kind,
             "prediction": prediction,
             "registered_at": ts,
             "how_to_test": "Launch candidate runs with hypothesis_id set, then call hypothesis_conclude with the "
             "candidate run and a reference run (usually the best baseline). The verdict is computed from a "
             "paired test over identical folds.",
         }
+        if binding is not None:
+            out["binding"] = binding
+            out["review_status"] = review_status
+            if review_status == "pending":
+                out["how_to_test"] = (
+                    "A different agent must approve this hypothesis with review_submit before its candidate "
+                    "can run. Then launch exactly the planned candidate (role='candidate', hypothesis_id set) "
+                    "and conclude it against the bound reference run."
+                )
         if similar:
+            # Lexical similarity is a review signal, not a judgement: similar wording can describe a
+            # scientifically different hypothesis, and different wording the same one.
             out["similar_existing_hypotheses"] = similar[:5]
             refuted = [x for x in similar if x["status"] == "refuted"]
             if refuted:
@@ -924,6 +1124,8 @@ class Lab:
                     {
                         "hypothesis_id": h["id"],
                         "status": h["status"],
+                        "kind": h.get("kind") or "exploratory",
+                        "review_status": h.get("review_status") or "not_required",
                         "statement": h["statement"],
                         "rationale": h["rationale"],
                         "prediction": h["prediction"],
@@ -932,6 +1134,7 @@ class Lab:
                         "runs": [r["id"] for r in runs],
                         "verdict": h["verdict"],
                     }
+                    | ({"binding": h["binding"]} if h.get("binding") else {})
                 )
             )
         return out
@@ -984,13 +1187,7 @@ class Lab:
                 "Post-hoc: the candidate run was launched before the hypothesis was registered "
                 "(risk of hypothesizing after results are known)."
             )
-        n_tests = (
-            self.ledger.scalar(
-                "SELECT COUNT(*) FROM hypotheses WHERE study_id = ? AND status IN ('supported','refuted','inconclusive')",
-                (h["study_id"],),
-            )
-            or 0
-        ) + 1
+        governance.check_conclusion(self, h, cand, ref, overridden)
         record = {
             "verdict": final,
             "statistical_verdict": statistical,
@@ -1002,14 +1199,32 @@ class Lab:
             "metric": pred["metric"],
             "test": test,
             "integrity_notes": integrity_notes,
-            "tests_in_study": n_tests,
+            "kind": h.get("kind") or "exploratory",
             "concluded_by": self.actor,
             "concluded_at": now_iso(),
         }
+        # The state transition is a compare-and-set inside one transaction: only one conclusion (or
+        # withdrawal) of a hypothesis can ever be recorded, however many agents try at once.
         with self.ledger.tx() as con:
-            self.ledger.update(
-                con, "hypotheses", hypothesis_id, {"status": final, "verdict": record, "updated": now_iso()}
+            n_tests = (
+                con.execute(
+                    "SELECT COUNT(*) FROM hypotheses WHERE study_id = ? AND status IN ('supported','refuted','inconclusive')",
+                    (h["study_id"],),
+                ).fetchone()[0]
+                or 0
+            ) + 1
+            record["tests_in_study"] = n_tests
+            cur = con.execute(
+                "UPDATE hypotheses SET status = ?, verdict = ?, updated = ? "
+                "WHERE id = ? AND status IN ('proposed', 'testing')",
+                (final, dumps(record), now_iso(), hypothesis_id),
             )
+            if cur.rowcount != 1:
+                now = con.execute("SELECT status FROM hypotheses WHERE id = ?", (hypothesis_id,)).fetchone()
+                raise IntegrityError(
+                    f"Hypothesis {hypothesis_id} was closed ({now['status']}) by another call while this "
+                    "conclusion was being computed. Its recorded verdict stands."
+                )
             self.ledger.append_event(con, self.actor, "hypothesis.concluded", hypothesis_id, record)
         out = round_floats({"hypothesis_id": hypothesis_id, **record})
         if n_tests >= 5:
@@ -1029,22 +1244,23 @@ class Lab:
             raise IntegrityError(f"Hypothesis {hypothesis_id} is already closed ({h['status']}).")
         if len(reason.strip()) < 20:
             raise HypoTrekError("Explain why the hypothesis is withdrawn (at least 20 characters).")
-        succeeded = self.ledger.query(
-            "SELECT id FROM runs WHERE hypothesis_id = ? AND status = 'succeeded'", (hypothesis_id,)
-        )
-        if succeeded:
-            raise IntegrityError(
-                f"Run {succeeded[0]['id']} under this hypothesis already succeeded, so its outcome is known. "
-                "Conclude the hypothesis with hypothesis_conclude instead of withdrawing it."
-            )
         record = {"withdrawn": True, "reason": reason.strip(), "by": self.actor, "at": now_iso()}
         with self.ledger.tx() as con:
-            self.ledger.update(
-                con,
-                "hypotheses",
-                hypothesis_id,
-                {"status": "withdrawn", "verdict": record, "updated": now_iso()},
+            succeeded = con.execute(
+                "SELECT id FROM runs WHERE hypothesis_id = ? AND status = 'succeeded'", (hypothesis_id,)
+            ).fetchone()
+            if succeeded:
+                raise IntegrityError(
+                    f"Run {succeeded['id']} under this hypothesis already succeeded, so its outcome is known. "
+                    "Conclude the hypothesis with hypothesis_conclude instead of withdrawing it."
+                )
+            cur = con.execute(
+                "UPDATE hypotheses SET status = 'withdrawn', verdict = ?, updated = ? "
+                "WHERE id = ? AND status IN ('proposed', 'testing')",
+                (dumps(record), now_iso(), hypothesis_id),
             )
+            if cur.rowcount != 1:
+                raise IntegrityError(f"Hypothesis {hypothesis_id} was closed by another call meanwhile.")
             self.ledger.append_event(con, self.actor, "hypothesis.withdrawn", hypothesis_id, record)
         return {"hypothesis_id": hypothesis_id, "status": "withdrawn", "reason": record["reason"]}
 
@@ -1126,10 +1342,9 @@ class Lab:
             path.write_bytes(code.encode("utf-8"))  # bytes: no newline translation, hash stays valid
         return h, origin
 
-    def run_experiment(
+    def _build_spec(
         self,
-        study_id: str,
-        name: str,
+        ds: dict[str, Any],
         model: str | None = None,
         params: dict[str, Any] | None = None,
         preprocessing: dict[str, Any] | None = None,
@@ -1138,26 +1353,10 @@ class Lab:
         include_features: list[str] | None = None,
         exclude_features: list[str] | None = None,
         derived_features: dict[str, str] | None = None,
-        hypothesis_id: str | None = None,
-        role: str = "exploration",
         seed: int = 0,
         compute_importance: bool = True,
-        allow_duplicate: bool = False,
-        timeout_seconds: int | None = None,
-        replicate_of: str | None = None,
-    ) -> dict[str, Any]:
-        s = self._study(study_id)
-        if s["status"] != "active":
-            raise HypoTrekError(f"Study {study_id} is {s['status']}.")
-        ds = self._dataset(s["dataset_id"])
-        if role not in ROLES:
-            raise HypoTrekError(f"role must be one of {ROLES}")
-        if hypothesis_id:
-            h = self._hypothesis(hypothesis_id)
-            if h["study_id"] != study_id:
-                raise HypoTrekError("Hypothesis belongs to another study.")
-            if h["status"] in CLOSED:
-                raise IntegrityError(f"Hypothesis {hypothesis_id} is already closed ({h['status']}).")
+    ) -> tuple[dict[str, Any], list[str], list[dict[str, Any]], str]:
+        """Validate an experiment and resolve it to a spec and its fingerprint (spec, notes, code flags, fp)."""
         if bool(model) == bool(code or code_path):
             raise HypoTrekError("Give exactly one of model (a catalog name) or code/code_path (code mode).")
         features, notes = self._resolve_features(ds, include_features, exclude_features)
@@ -1199,69 +1398,166 @@ class Lab:
             "compute_importance": bool(compute_importance),
         }
         fingerprint = sha256_text(canonical_json({"dataset": ds["id"], "splits": ds["splits_hash"], **spec}))
-        if not allow_duplicate:
-            dup = self.ledger.query(
-                "SELECT * FROM runs WHERE study_id = ? AND fingerprint = ? AND status IN "
-                "('queued','running','succeeded') ORDER BY created LIMIT 1",
-                (study_id, fingerprint),
-            )
-            if dup:
-                d = dup[0]
-                return {
-                    "duplicate_of": d["id"],
-                    "status": d["status"],
-                    "message": "An identical experiment already exists in this study; returning it instead of "
-                    "spending budget. Change the spec or seed, or pass allow_duplicate=true to replicate.",
-                    "run": self._run_summary(d, s["metric"]),
-                }
-        usage = self._budget_usage(s)
-        b = s["budget"]
-        if usage["runs"]["used"] >= b["max_runs"]:
-            raise BudgetExceededError(f"Run budget exhausted ({b['max_runs']} runs).")
-        remaining = b["max_compute_seconds"] - usage["compute_seconds"]["used"]
-        if remaining <= 5:
-            raise BudgetExceededError(f"Compute budget exhausted ({b['max_compute_seconds']} s).")
-        timeout = int(min(timeout_seconds or b["run_timeout_seconds"], b["run_timeout_seconds"], remaining))
-        run_id = new_id("run")
-        row = {
-            "id": run_id,
+        return spec, notes, code_flags, fingerprint
+
+    def _spec_fingerprint(self, study: dict[str, Any], **kwargs: Any) -> tuple[str, dict[str, Any]]:
+        spec, _, _, fp = self._build_spec(self._dataset(study["dataset_id"]), **kwargs)
+        return fp, spec
+
+    def run_experiment(
+        self,
+        study_id: str,
+        name: str,
+        model: str | None = None,
+        params: dict[str, Any] | None = None,
+        preprocessing: dict[str, Any] | None = None,
+        code: str | None = None,
+        code_path: str | None = None,
+        include_features: list[str] | None = None,
+        exclude_features: list[str] | None = None,
+        derived_features: dict[str, str] | None = None,
+        hypothesis_id: str | None = None,
+        role: str = "exploration",
+        seed: int = 0,
+        compute_importance: bool = True,
+        allow_duplicate: bool = False,
+        timeout_seconds: int | None = None,
+        replicate_of: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        s = self._study(study_id)
+        if s["status"] != "active":
+            raise HypoTrekError(f"Study {study_id} is {s['status']}.")
+        ds = self._dataset(s["dataset_id"])
+        if role not in ROLES:
+            raise HypoTrekError(f"role must be one of {ROLES}")
+        if hypothesis_id:
+            h = self._hypothesis(hypothesis_id)
+            if h["study_id"] != study_id:
+                raise HypoTrekError("Hypothesis belongs to another study.")
+            if h["status"] in CLOSED:
+                raise IntegrityError(f"Hypothesis {hypothesis_id} is already closed ({h['status']}).")
+        governance.require(self, s, ("experiment", "replicate"), "launch runs")
+        spec, notes, code_flags, fingerprint = self._build_spec(
+            ds,
+            model,
+            params,
+            preprocessing,
+            code,
+            code_path,
+            include_features,
+            exclude_features,
+            derived_features,
+            seed,
+            compute_importance,
+        )
+        model_spec = spec["model"]
+        request = {
             "study_id": study_id,
-            "hypothesis_id": hypothesis_id,
             "name": name,
-            "role": role,
-            "spec": {
-                **spec,
-                "timeout_seconds": timeout,
-                **({"code_audit": code_flags} if model_spec["kind"] == "code" and code_flags else {}),
-            },
             "fingerprint": fingerprint,
-            "status": "queued",
-            "created": now_iso(),
-            "heartbeat": time.time(),
-            "actor": self.actor,
+            "role": role,
+            "hypothesis_id": hypothesis_id,
+            "allow_duplicate": allow_duplicate,
             "replicate_of": replicate_of,
+            "timeout_seconds": timeout_seconds,
         }
+        b = s["budget"]
+        run_id = new_id("run")
+        duplicate: dict[str, Any] | None = None
+        replay: str | None = None
+        # Admission is one write transaction: the idempotency, hypothesis-state, duplicate and budget
+        # checks see the same state as the insert, so concurrent launches cannot all pass them.
         with self.ledger.tx() as con:
-            self.ledger.insert(con, "runs", row)
-            if hypothesis_id:
-                con.execute(
-                    "UPDATE hypotheses SET status = 'testing', updated = ? WHERE id = ? AND status = 'proposed'",
-                    (now_iso(), hypothesis_id),
+            replay = self._idem_check(con, idempotency_key, "run_experiment", request)
+            if replay is None:
+                if hypothesis_id:
+                    hrow = con.execute(
+                        "SELECT status FROM hypotheses WHERE id = ?", (hypothesis_id,)
+                    ).fetchone()
+                    if hrow["status"] in CLOSED:
+                        raise IntegrityError(
+                            f"Hypothesis {hypothesis_id} is already closed ({hrow['status']})."
+                        )
+                governance.admit_run(self, con, s, hypothesis_id, role, fingerprint, replicate_of)
+                if not allow_duplicate:
+                    d = con.execute(
+                        "SELECT * FROM runs WHERE study_id = ? AND fingerprint = ? AND status IN "
+                        "('queued','running','succeeded') ORDER BY created LIMIT 1",
+                        (study_id, fingerprint),
+                    ).fetchone()
+                    if d is not None:
+                        duplicate = _decode_row(d)
+            if replay is None and duplicate is None:
+                usage = self._usage_in(con, s)
+                if usage["runs"]["used"] >= b["max_runs"]:
+                    raise BudgetExceededError(f"Run budget exhausted ({b['max_runs']} runs).")
+                _, lab_runs_left = self._lab_available(con)
+                if lab_runs_left is not None and lab_runs_left <= 0:
+                    raise BudgetExceededError("The lab-wide run limit is exhausted.")
+                timeout = self._reserve(
+                    con, s, min(timeout_seconds or b["run_timeout_seconds"], b["run_timeout_seconds"]), "run"
                 )
-            self.ledger.append_event(
-                con,
-                self.actor,
-                "run.launched",
-                run_id,
-                {
+                row = {
+                    "id": run_id,
                     "study_id": study_id,
                     "hypothesis_id": hypothesis_id,
                     "name": name,
                     "role": role,
+                    "spec": {
+                        **spec,
+                        "timeout_seconds": timeout,
+                        **({"code_audit": code_flags} if model_spec["kind"] == "code" and code_flags else {}),
+                    },
                     "fingerprint": fingerprint,
-                    "spec": row["spec"],
-                },
-            )
+                    "status": "queued",
+                    "created": now_iso(),
+                    "heartbeat": time.time(),
+                    "actor": self.actor,
+                    "replicate_of": replicate_of,
+                    "reserved_seconds": float(timeout),
+                    "evidence_class": governance.evidence_class(
+                        self, con, s, role, hypothesis_id, replicate_of, spec
+                    ),
+                }
+                self.ledger.insert(con, "runs", row)
+                self._idem_store(con, idempotency_key, "run_experiment", request, run_id)
+                if hypothesis_id:
+                    con.execute(
+                        "UPDATE hypotheses SET status = 'testing', updated = ? WHERE id = ? AND status = 'proposed'",
+                        (now_iso(), hypothesis_id),
+                    )
+                self.ledger.append_event(
+                    con,
+                    self.actor,
+                    "run.launched",
+                    run_id,
+                    {
+                        "study_id": study_id,
+                        "hypothesis_id": hypothesis_id,
+                        "name": name,
+                        "role": role,
+                        "fingerprint": fingerprint,
+                        "spec": row["spec"],
+                        "reserved_seconds": float(timeout),
+                    },
+                )
+        if replay is not None:
+            r = self._run(replay)
+            return {
+                "run_id": replay,
+                "status": r["status"],
+                "idempotent_replay": True,
+                "message": "This request was already received; returning the run it created.",
+            }
+        if duplicate is not None:
+            return {
+                "duplicate_of": duplicate["id"],
+                "status": duplicate["status"],
+                "message": "An identical experiment already exists in this study; returning it instead of "
+                "spending budget. Change the spec or seed, or pass allow_duplicate=true to replicate.",
+                "run": self._run_summary(duplicate, s["metric"]),
+            }
         self._spawn_worker("run", run_id)
         out: dict[str, Any] = {
             "run_id": run_id,
@@ -1306,9 +1602,13 @@ class Lab:
             )
             for r in stale:
                 with self.ledger.tx() as con:
+                    # A lost job may have computed for up to its reservation; charge that, so that
+                    # killed workers cannot be used to run work outside the budget.
                     con.execute(
-                        f"UPDATE {table} SET status = 'failed', error = ?, finished = ? WHERE id = ? "
-                        "AND status IN ('queued','running')",
+                        f"UPDATE {table} SET status = 'failed', error = ?, finished = ?, "
+                        "compute_seconds = CASE WHEN status = 'running' THEN COALESCE(reserved_seconds, 0) "
+                        "ELSE COALESCE(compute_seconds, 0) END "
+                        "WHERE id = ? AND status IN ('queued','running')",
                         (
                             "Worker process stopped responding (heartbeat lost); it was probably killed.",
                             now_iso(),
@@ -1401,7 +1701,10 @@ class Lab:
             self.ledger.append_event(con, self.actor, "run.cancel_requested", run_id, {})
         return {"run_id": run_id, "status": "cancelling"}
 
-    def reproduce_run(self, run_id: str) -> dict[str, Any]:
+    def reproduce_run(
+        self, run_id: str, seed: int | None = None, idempotency_key: str | None = None
+    ) -> dict[str, Any]:
+        """Re-run a run's exact spec: same seed for an exact rerun, another seed for robustness."""
         r = self._run(run_id)
         spec = r["spec"]
         m = spec["model"]
@@ -1414,11 +1717,12 @@ class Lab:
             )
         return self.run_experiment(
             r["study_id"],
-            name=f"replication of {r['name']}",
+            name=f"replication of {r['name']}" + (f" (seed {seed})" if seed is not None else ""),
             include_features=spec["resolved_features"]["all"],
             derived_features=spec["derived_features"],
             role="replication",
-            seed=spec["seed"],
+            seed=spec["seed"] if seed is None else int(seed),
+            idempotency_key=idempotency_key,
             compute_importance=spec["compute_importance"],
             allow_duplicate=True,
             replicate_of=run_id,
@@ -1501,7 +1805,9 @@ class Lab:
     # ------------------------------------------------------------------
     # Sealed holdout
     # ------------------------------------------------------------------
-    def holdout_evaluate(self, run_id: str, justification: str, wait_seconds: float = 50) -> dict[str, Any]:
+    def holdout_evaluate(
+        self, run_id: str, justification: str, wait_seconds: float = 50, idempotency_key: str | None = None
+    ) -> dict[str, Any]:
         r = self._run(run_id)
         s = self._study(r["study_id"])
         if r["status"] != "succeeded":
@@ -1511,22 +1817,6 @@ class Lab:
                 "Holdout access is a confirmatory step. Justify why this run is your final candidate "
                 "(at least 30 characters)."
             )
-        existing = self.ledger.query(
-            "SELECT * FROM holdout_evals WHERE run_id = ? AND status != 'failed'", (run_id,)
-        )
-        if existing:
-            return {
-                "holdout_eval_id": existing[0]["id"],
-                "message": "This run was already evaluated.",
-                **self.holdout_status(existing[0]["id"], 0),
-            }
-        usage = self._budget_usage(s)
-        if usage["holdout_evaluations"]["used"] >= s["budget"]["max_holdout_evaluations"]:
-            raise BudgetExceededError(
-                "Holdout evaluation budget exhausted. Further holdout use would turn the holdout into a "
-                "validation set. Report the existing confirmatory result."
-            )
-        he_id = new_id("holdout")
         ds = self._dataset(s["dataset_id"])
         he_notes = [
             f"{e['holdout_rows_visible_elsewhere']} holdout rows are also in the development split of "
@@ -1539,26 +1829,62 @@ class Lab:
             for e in (ds.get("exposures") or [])
             if e.get("new_holdout_rows_seen_before")
         ]
-        row = {
-            "id": he_id,
-            "study_id": s["id"],
-            "run_id": run_id,
-            "justification": justification,
-            "status": "queued",
-            "created": now_iso(),
-            "heartbeat": time.time(),
-            "actor": self.actor,
-            "notes": he_notes,
-        }
+        he_id = new_id("holdout")
+        request = {"run_id": run_id}
+        existing_id: str | None = None
         with self.ledger.tx() as con:
-            self.ledger.insert(con, "holdout_evals", row)
-            self.ledger.append_event(
-                con,
-                self.actor,
-                "holdout.requested",
-                he_id,
-                {"run_id": run_id, "justification": justification},
-            )
+            existing_id = self._idem_check(con, idempotency_key, "holdout_evaluate", request)
+            if existing_id is None:
+                ex = con.execute(
+                    "SELECT id FROM holdout_evals WHERE run_id = ? AND status != 'failed'", (run_id,)
+                ).fetchone()
+                existing_id = ex["id"] if ex else None
+            if existing_id is None:
+                _, shared = self._holdout_used(con, s)
+                if shared >= s["budget"]["max_holdout_evaluations"]:
+                    raise BudgetExceededError(
+                        "Holdout evaluation budget exhausted. Further holdout use would turn the holdout into a "
+                        "validation set. Report the existing confirmatory result."
+                    )
+                freeze_id, independent, gov_notes = governance.admit_holdout(self, con, s, run_id)
+                he_notes = he_notes + gov_notes
+                reserve = self._reserve(
+                    con, s, float(s["budget"]["run_timeout_seconds"]), "holdout evaluation"
+                )
+                row = {
+                    "id": he_id,
+                    "study_id": s["id"],
+                    "run_id": run_id,
+                    "justification": justification,
+                    "status": "queued",
+                    "created": now_iso(),
+                    "heartbeat": time.time(),
+                    "actor": self.actor,
+                    "notes": he_notes,
+                    "reserved_seconds": float(reserve),
+                    "independent": int(independent),
+                    "freeze_id": freeze_id,
+                }
+                self.ledger.insert(con, "holdout_evals", row)
+                self._idem_store(con, idempotency_key, "holdout_evaluate", request, he_id)
+                self.ledger.append_event(
+                    con,
+                    self.actor,
+                    "holdout.requested",
+                    he_id,
+                    {
+                        "run_id": run_id,
+                        "justification": justification,
+                        "independent": bool(independent),
+                        "freeze_id": freeze_id,
+                    },
+                )
+        if existing_id is not None:
+            return {
+                "holdout_eval_id": existing_id,
+                "message": "This run was already evaluated.",
+                **self.holdout_status(existing_id, 0),
+            }
         self._spawn_worker("holdout", he_id)
         return self.holdout_status(he_id, wait_seconds)
 
@@ -1616,32 +1942,40 @@ class Lab:
         s = self._study(r["study_id"])
         if r["status"] != "succeeded":
             raise HypoTrekError("Only a succeeded run can be exported.")
-        existing = self.ledger.query(
-            "SELECT * FROM models WHERE run_id = ? AND include_holdout = ? AND status != 'failed'",
-            (run_id, int(include_holdout)),
-        )
-        if existing and not force:
-            return {"message": "This run was already exported.", **self.model_status(existing[0]["id"], 0)}
         model_id = new_id("model")
-        row = {
-            "id": model_id,
-            "study_id": s["id"],
-            "run_id": run_id,
-            "include_holdout": int(include_holdout),
-            "status": "queued",
-            "created": now_iso(),
-            "heartbeat": time.time(),
-            "actor": self.actor,
-        }
+        existing_id: str | None = None
         with self.ledger.tx() as con:
-            self.ledger.insert(con, "models", row)
-            self.ledger.append_event(
-                con,
-                self.actor,
-                "model.requested",
-                model_id,
-                {"run_id": run_id, "include_holdout": include_holdout},
-            )
+            ex = con.execute(
+                "SELECT id FROM models WHERE run_id = ? AND include_holdout = ? AND status != 'failed' "
+                "ORDER BY created LIMIT 1",
+                (run_id, int(include_holdout)),
+            ).fetchone()
+            if ex is not None and not force:
+                existing_id = ex["id"]
+            else:
+                governance.admit_export(self, con, s, run_id, include_holdout)
+                reserve = self._reserve(con, s, float(s["budget"]["run_timeout_seconds"]), "model export")
+                row = {
+                    "id": model_id,
+                    "study_id": s["id"],
+                    "run_id": run_id,
+                    "include_holdout": int(include_holdout),
+                    "status": "queued",
+                    "created": now_iso(),
+                    "heartbeat": time.time(),
+                    "actor": self.actor,
+                    "reserved_seconds": float(reserve),
+                }
+                self.ledger.insert(con, "models", row)
+                self.ledger.append_event(
+                    con,
+                    self.actor,
+                    "model.requested",
+                    model_id,
+                    {"run_id": run_id, "include_holdout": include_holdout},
+                )
+        if existing_id is not None:
+            return {"message": "This run was already exported.", **self.model_status(existing_id, 0)}
         self.paths.model_dir(model_id).mkdir(parents=True, exist_ok=True)
         self._spawn_worker("export", model_id, log_dir=self.paths.model_dir(model_id))
         return self.model_status(model_id, wait_seconds)
@@ -1789,8 +2123,10 @@ class Lab:
         evidence_hypotheses: list[str] | None = None,
         confidence: str = "medium",
         tags: list[str] | None = None,
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
-        self._study(study_id)
+        st = self._study(study_id)
+        governance.require(self, st, governance.CAPABILITIES, "record findings")
         if confidence not in CONFIDENCE:
             raise HypoTrekError(f"confidence must be one of {CONFIDENCE}")
         runs = evidence_runs or []
@@ -1813,20 +2149,29 @@ class Lab:
             "tags": tags or [],
             "created": now_iso(),
             "actor": self.actor,
+            # In a managed study a finding is provisional until another agent reviews it.
+            "status": "provisional" if governance.managed(st) else "recorded",
         }
+        request = {"study_id": study_id, "statement": statement, "evidence": row["evidence"]}
         with self.ledger.tx() as con:
-            self.ledger.insert(con, "findings", row)
-            self.ledger.append_event(
-                con,
-                self.actor,
-                "finding.recorded",
-                fid,
-                {"study_id": study_id, "statement": statement, "evidence": row["evidence"]},
-            )
-        return {"finding_id": fid, "evidence": row["evidence"]}
+            replay = self._idem_check(con, idempotency_key, "record_finding", request)
+            if replay is None:
+                self.ledger.insert(con, "findings", row)
+                self._idem_store(con, idempotency_key, "record_finding", request, fid)
+                self.ledger.append_event(
+                    con,
+                    self.actor,
+                    "finding.recorded",
+                    fid,
+                    {"study_id": study_id, "statement": statement, "evidence": row["evidence"]},
+                )
+        if replay is not None:
+            return {"finding_id": replay, "idempotent_replay": True}
+        return {"finding_id": fid, "evidence": row["evidence"], "status": row["status"]}
 
     def add_note(self, study_id: str, text: str, kind: str = "observation") -> dict[str, Any]:
-        self._study(study_id)
+        st = self._study(study_id)
+        governance.require(self, st, governance.CAPABILITIES, "add notes")
         if kind not in NOTE_KINDS:
             raise HypoTrekError(f"kind must be one of {NOTE_KINDS}")
         nid = new_id("note")
@@ -1910,6 +2255,60 @@ class Lab:
                 results.append({"type": d[0], "id": d[1], "study_id": d[2], "score": round(score, 3), **d[4]})
         results.sort(key=lambda x: -x["score"])
         return {"query": query, "results": results[:limit], "searched": len(docs)}
+
+    # ------------------------------------------------------------------
+    # Collaboration: reviews, final candidates, identities, tasks, briefs
+    # ------------------------------------------------------------------
+    def review_submit(
+        self,
+        target_type: str,
+        target_id: str,
+        decision: str,
+        comments: str,
+        concerns: list[str] | None = None,
+    ) -> dict[str, Any]:
+        return governance.submit_review(self, target_type, target_id, decision, comments, concerns)
+
+    def candidate_freeze(self, run_id: str, justification: str) -> dict[str, Any]:
+        return governance.freeze_candidate(self, run_id, justification)
+
+    def replication_status(self, hypothesis_id: str) -> dict[str, Any]:
+        return round_floats(governance.replication_state(self, hypothesis_id), 6)
+
+    def add_agent(
+        self, name: str, capabilities: list[str], provider: str | None = None, description: str | None = None
+    ) -> dict[str, Any]:
+        return governance.create_agent(self, name, capabilities, provider, description)
+
+    def list_agents(self) -> list[dict[str, Any]]:
+        return governance.list_agents(self)
+
+    def task_create(self, study_id: str, kind: str, title: str, brief: Any, **kw: Any) -> dict[str, Any]:
+        from hypotrek import coordination
+
+        return coordination.create_task(self, study_id, kind, title, brief, **kw)
+
+    def task_update(self, task_id: str, status: str, **kw: Any) -> dict[str, Any]:
+        from hypotrek import coordination
+
+        return coordination.update_task(self, task_id, status, **kw)
+
+    def task_list(self, study_id: str, status: str | None = None) -> list[dict[str, Any]]:
+        from hypotrek import coordination
+
+        return coordination.list_tasks(self, study_id, status)
+
+    def study_brief(self, study_id: str, since: str | None = None) -> dict[str, Any]:
+        from hypotrek import coordination
+
+        return coordination.brief(self, study_id, agent=self.actor, since=since)
+
+    def overlap_check(
+        self, study_id: str, statement: str | None = None, experiment: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        from hypotrek import coordination
+
+        return coordination.overlap(self, study_id, statement, experiment)
 
     # ------------------------------------------------------------------
     # Reports and integrity

@@ -49,8 +49,23 @@ class _Server(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPServer:
-    """Create the MCP server bound to one lab directory."""
+IdemKey = Annotated[
+    str | None,
+    Field(
+        description="Optional client-chosen key; a retried call with the same key returns the original result"
+    ),
+]
+
+
+def build_server(
+    lab_root: str | None = None, actor: str | None = None, agent_token: str | None = None
+) -> MCPServer:
+    """Create the MCP server bound to one lab directory.
+
+    With an agent token (argument or ``HYPOTREK_AGENT_TOKEN``) the server acts as that registered
+    agent: its name is the recorded actor and its capabilities are enforced in managed studies. The
+    client cannot change the identity.
+    """
     mcp = _Server(
         name="hypotrek",
         title="HypoTrek research lab",
@@ -60,11 +75,17 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
     )
     state: dict[str, Lab] = {}
     configured_actor = actor or os.environ.get("HYPOTREK_ACTOR")
+    token = agent_token or os.environ.get("HYPOTREK_AGENT_TOKEN")
 
     def lab_for(ctx: Context | None) -> Lab:
         if "lab" not in state:
-            state["lab"] = Lab.open(lab_root, create=True)
+            lab = Lab.open(lab_root, create=True)
+            if token:
+                lab.authenticate(token)
+            state["lab"] = lab
         lab = state["lab"]
+        if lab.agent is not None:
+            return lab
         name = configured_actor
         if not name and ctx is not None:
             try:
@@ -219,6 +240,14 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         max_compute_seconds: int | None = None,
         run_timeout_seconds: int | None = None,
         max_holdout_evaluations: int | None = None,
+        governance: Annotated[
+            Literal["open", "managed"] | None,
+            Field(
+                description="open (default): single-agent rules. managed: registered agent identities, "
+                "independent review of confirmatory hypotheses, findings and the final-candidate freeze, "
+                "and replication before a finding counts as confirmed"
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Open a study: a research question on one dataset with a pre-declared primary metric and a
         compute budget (defaults: 200 runs, 7200 s compute, 900 s per run, 2 holdout evaluations).
@@ -233,7 +262,7 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
             }.items()
             if v is not None
         }
-        return lab_for(ctx).create_study(title, objective, dataset, metric, budget)
+        return lab_for(ctx).create_study(title, objective, dataset, metric, budget, governance)
 
     @tool(READ)
     def study_status(ctx: Context, study_id: str) -> dict[str, Any]:
@@ -264,13 +293,28 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         ] = 0.0,
         metric: Annotated[str | None, Field(description="Defaults to the study's primary metric")] = None,
         parent_id: Annotated[str | None, Field(description="Hypothesis this one refines")] = None,
+        kind: Annotated[
+            Literal["exploratory", "confirmatory"],
+            Field(
+                description="confirmatory: binds the exact candidate and reference now (plan is required); "
+                "only that candidate can test it, and in managed studies only after independent approval"
+            ),
+        ] = "exploratory",
+        plan: Annotated[
+            dict[str, Any] | None,
+            Field(
+                description="For confirmatory hypotheses: {'candidate': {experiment_run arguments such as "
+                "model, params, preprocessing, features, seed}, 'reference_run': '<succeeded run id>'}"
+            ),
+        ] = None,
+        idempotency_key: IdemKey = None,
     ) -> dict[str, Any]:
         """Pre-register a hypothesis BEFORE running the experiments that test it. The prediction is
         stored with a timestamp; conclusions drawn from runs launched earlier are flagged as post-hoc.
         Warns about similar hypotheses tested before, including refuted ones.
         """
         return lab_for(ctx).propose_hypothesis(
-            study_id, statement, rationale, expect, min_effect, metric, parent_id
+            study_id, statement, rationale, expect, min_effect, metric, parent_id, kind, plan, idempotency_key
         )
 
     @tool(READ)
@@ -358,6 +402,7 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         timeout_seconds: Annotated[
             int | None, Field(description="Per-run timeout (capped by budget)")
         ] = None,
+        idempotency_key: IdemKey = None,
     ) -> dict[str, Any]:
         """Launch an experiment asynchronously and return its run_id immediately.
 
@@ -382,6 +427,7 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
             compute_importance,
             allow_duplicate,
             timeout_seconds,
+            idempotency_key=idempotency_key,
         )
 
     @tool(READ)
@@ -416,11 +462,20 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         return lab_for(ctx).cancel_run(run_id)
 
     @tool(WRITE)
-    def run_reproduce(ctx: Context, run_id: str) -> dict[str, Any]:
-        """Re-execute a run with the identical spec and seed. run_status on the replica reports
-        whether the fold scores were reproduced exactly.
+    def run_reproduce(
+        ctx: Context,
+        run_id: str,
+        seed: Annotated[
+            int | None,
+            Field(description="Omit for an exact rerun; give another seed to test robustness to the seed"),
+        ] = None,
+        idempotency_key: IdemKey = None,
+    ) -> dict[str, Any]:
+        """Re-execute a run's exact spec. With the same seed run_status on the replica reports whether
+        the fold scores were reproduced exactly; with another seed it is a robustness replication. A
+        replication by another agent than the original's counts as independent.
         """
-        return lab_for(ctx).reproduce_run(run_id)
+        return lab_for(ctx).reproduce_run(run_id, seed, idempotency_key)
 
     @tool(READ)
     def runs_compare(
@@ -461,13 +516,14 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         justification: Annotated[
             str, Field(description="Why this run is the final candidate (pre-registers the choice)")
         ],
+        idempotency_key: IdemKey = None,
     ) -> dict[str, Any]:
         """Confirmatory evaluation on the sealed holdout. Refits the run's exact spec on the whole
         development split and scores it on the holdout. Strictly budgeted (default 2), and the
         budget is shared by every study on the same data: use it once at the end, not to choose
         between models.
         """
-        return lab_for(ctx).holdout_evaluate(run_id, justification)
+        return lab_for(ctx).holdout_evaluate(run_id, justification, idempotency_key=idempotency_key)
 
     # ------------------------------------------------------------------ final models
     @tool(WRITE)
@@ -514,12 +570,15 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         evidence_hypotheses: list[str] | None = None,
         confidence: Literal["low", "medium", "high"] = "medium",
         tags: list[str] | None = None,
+        idempotency_key: IdemKey = None,
     ) -> dict[str, Any]:
         """Record a finding backed by evidence (succeeded runs and/or concluded hypotheses). Findings
-        persist across sessions and agents and are searchable with knowledge_search.
+        persist across sessions and agents and are searchable with knowledge_search. In managed
+        studies a finding stays provisional until another agent reviews it (and, if required, its
+        hypotheses are independently replicated).
         """
         return lab_for(ctx).record_finding(
-            study_id, statement, evidence_runs, evidence_hypotheses, confidence, tags
+            study_id, statement, evidence_runs, evidence_hypotheses, confidence, tags, idempotency_key
         )
 
     @tool(WRITE)
@@ -545,6 +604,91 @@ def build_server(lab_root: str | None = None, actor: str | None = None) -> MCPSe
         (including failed approaches) across all studies. Check before proposing something new.
         """
         return lab_for(ctx).knowledge_search(query, study_id, limit)
+
+    # ------------------------------------------------------------------ collaboration
+    @tool(READ)
+    def study_brief(
+        ctx: Context,
+        study_id: str,
+        since: Annotated[str | None, Field(description="ISO time; only changes after it")] = None,
+    ) -> dict[str, Any]:
+        """A compact summary of a study for an agent joining or resuming it: best runs, open and
+        concluded hypotheses, findings and their review state, the final candidate, the task board,
+        and what is waiting for you (reviews you can give, tasks assigned to you).
+        """
+        return lab_for(ctx).study_brief(study_id, since)
+
+    @tool(READ)
+    def overlap_check(
+        ctx: Context,
+        study_id: str,
+        statement: Annotated[str | None, Field(description="A hypothesis you are about to register")] = None,
+        experiment: Annotated[
+            dict[str, Any] | None, Field(description="experiment_run arguments you are about to launch")
+        ] = None,
+    ) -> dict[str, Any]:
+        """Check whether an experiment or hypothesis repeats work already in the study (by any agent).
+        Reports an identical experiment, similar runs and similar hypotheses. Overlap is a signal to
+        consider, not a refusal; an exact duplicate run is deduplicated anyway.
+        """
+        return lab_for(ctx).overlap_check(study_id, statement, experiment)
+
+    @tool(WRITE)
+    def review_submit(
+        ctx: Context,
+        target_type: Annotated[Literal["hypothesis", "finding", "freeze", "run"], Field()],
+        target_id: str,
+        decision: Annotated[Literal["approve", "object"], Field()],
+        comments: Annotated[str, Field(description="Specific reasons; what you checked")],
+        concerns: Annotated[
+            list[str] | None, Field(description="Methodological problems, one per item")
+        ] = None,
+    ) -> dict[str, Any]:
+        """Review another agent's confirmatory hypothesis, finding, final-candidate freeze or run.
+        Approving a confirmatory hypothesis lets its candidate run; approving a freeze lets the
+        coordinator evaluate it on the holdout. You cannot review your own work.
+        """
+        return lab_for(ctx).review_submit(target_type, target_id, decision, comments, concerns)
+
+    @tool(WRITE)
+    def candidate_freeze(
+        ctx: Context,
+        run_id: str,
+        justification: Annotated[str, Field(description="Why this run is the final candidate")],
+    ) -> dict[str, Any]:
+        """Freeze the study's final candidate before any holdout evaluation (needs the coordinate
+        capability). A frozen candidate is not replaced; in managed studies another agent must
+        approve the freeze before the holdout can be used.
+        """
+        return lab_for(ctx).candidate_freeze(run_id, justification)
+
+    @tool(READ)
+    def replication_status(ctx: Context, hypothesis_id: str) -> dict[str, Any]:
+        """Whether a concluded hypothesis held up when other agents re-ran its candidate: each
+        replication attempt with its verdict, and whether any independent one agrees.
+        """
+        return lab_for(ctx).replication_status(hypothesis_id)
+
+    @tool(READ)
+    def task_list(
+        ctx: Context,
+        study_id: str,
+        status: Annotated[
+            Literal["open", "assigned", "working", "completed", "failed", "cancelled"] | None, Field()
+        ] = None,
+    ) -> list[dict[str, Any]]:
+        """The study's task board: research tasks the coordinator delegated, to whom, and their state."""
+        return lab_for(ctx).task_list(study_id, status)
+
+    @tool(READ)
+    def agents_list(ctx: Context) -> dict[str, Any]:
+        """The registered agent identities and their capabilities, and who you are."""
+        lab = lab_for(ctx)
+        me = lab.agent
+        return {
+            "you": {"name": me["name"], "capabilities": me["capabilities"]} if me else {"name": lab.actor},
+            "agents": lab.list_agents(),
+        }
 
     # ------------------------------------------------------------------ reporting
     @tool(WRITE)
@@ -590,8 +734,9 @@ def serve(
     transport: str = "stdio",
     host: str = "127.0.0.1",
     port: int = 8765,
+    agent_token: str | None = None,
 ) -> None:
-    server = build_server(lab_root, actor)
+    server = build_server(lab_root, actor, agent_token)
     if transport == "stdio":
         server.run("stdio")
     else:

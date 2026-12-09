@@ -312,6 +312,7 @@ def execute_run(lab: Lab, run_id: str) -> None:
             _wait_for_slot(lab, "runs", run_id)
         except _Cancelled:
             return
+        t_slot = time.perf_counter()
         try:
             _verify_dataset(lab, ds)
             spec = r["spec"]
@@ -430,8 +431,17 @@ def execute_run(lab: Lab, run_id: str) -> None:
                     run_id,
                     {"metrics": summary, "signature": sig, "compute_seconds": round(seconds, 3)},
                 )
+        # Failed and cancelled runs are charged the time they ran: compute that produced no result
+        # was still spent.
         except _Cancelled:
-            _finish(lab, "runs", run_id, "cancelled", "Cancelled on request.")
+            _finish(
+                lab,
+                "runs",
+                run_id,
+                "cancelled",
+                "Cancelled on request.",
+                seconds=time.perf_counter() - t_slot,
+            )
         except _Timeout as e:
             _finish(lab, "runs", run_id, "timeout", str(e), seconds=float(r["spec"]["timeout_seconds"]))
         except Exception as e:
@@ -440,7 +450,7 @@ def execute_run(lab: Lab, run_id: str) -> None:
                 if isinstance(e, HypoTrekError)
                 else f"{type(e).__name__}: {e}\n{traceback.format_exc()[-1500:]}"
             )
-            _finish(lab, "runs", run_id, "failed", msg)
+            _finish(lab, "runs", run_id, "failed", msg, seconds=time.perf_counter() - t_slot)
         finally:
             shutil.rmtree(io_dir, ignore_errors=True)
 
@@ -449,9 +459,12 @@ def _finish(
     lab: Lab, table: str, entity_id: str, status: str, error: str, seconds: float | None = None
 ) -> None:
     with lab.ledger.tx() as con:
-        values: dict[str, Any] = {"status": status, "finished": now_iso(), "error": error[:4000]}
-        if seconds is not None:
-            values["compute_seconds"] = seconds
+        values: dict[str, Any] = {
+            "status": status,
+            "finished": now_iso(),
+            "error": error[:4000],
+            "compute_seconds": float(seconds or 0.0),
+        }
         lab.ledger.update(con, table, entity_id, values)
         kind = {"runs": "run", "holdout_evals": "holdout_eval", "models": "model"}[table]
         lab.ledger.append_event(con, "worker", f"{kind}.{status}", entity_id, {"error": error[:500]})
@@ -466,6 +479,7 @@ def execute_holdout(lab: Lab, he_id: str) -> None:
     io_dir = lab.paths.run_dir(he_id) / "io"
     with Heartbeat(lab, "holdout_evals", he_id):
         _wait_for_slot(lab, "holdout_evals", he_id)
+        t_slot = time.perf_counter()
         try:
             _verify_dataset(lab, ds)
             spec = r["spec"]
@@ -527,10 +541,10 @@ def execute_holdout(lab: Lab, he_id: str) -> None:
                     {"run_id": r["id"], "metrics": scores, "signature": sig},
                 )
         except _Timeout as e:
-            _finish(lab, "holdout_evals", he_id, "failed", str(e))
+            _finish(lab, "holdout_evals", he_id, "failed", str(e), seconds=time.perf_counter() - t_slot)
         except Exception as e:
             msg = str(e) if isinstance(e, HypoTrekError) else f"{type(e).__name__}: {e}"
-            _finish(lab, "holdout_evals", he_id, "failed", msg)
+            _finish(lab, "holdout_evals", he_id, "failed", msg, seconds=time.perf_counter() - t_slot)
         finally:
             shutil.rmtree(io_dir, ignore_errors=True)
 
@@ -560,6 +574,7 @@ def execute_export(lab: Lab, model_id: str) -> None:
     io_dir = out_dir / "io"
     with Heartbeat(lab, "models", model_id):
         _wait_for_slot(lab, "models", model_id)
+        t_slot = time.perf_counter()
         try:
             _verify_dataset(lab, ds)
             spec = r["spec"]
@@ -628,10 +643,10 @@ def execute_export(lab: Lab, model_id: str) -> None:
                     {"run_id": r["id"], "artifact_sha256": manifest["artifact_sha256"], "signature": sig},
                 )
         except _Timeout as e:
-            _finish(lab, "models", model_id, "failed", str(e))
+            _finish(lab, "models", model_id, "failed", str(e), seconds=time.perf_counter() - t_slot)
         except Exception as e:
             msg = str(e) if isinstance(e, HypoTrekError) else f"{type(e).__name__}: {e}"
-            _finish(lab, "models", model_id, "failed", msg)
+            _finish(lab, "models", model_id, "failed", msg, seconds=time.perf_counter() - t_slot)
         finally:
             shutil.rmtree(io_dir, ignore_errors=True)
 

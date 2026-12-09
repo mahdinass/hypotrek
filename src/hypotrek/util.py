@@ -22,6 +22,10 @@ _ID_PREFIXES = {
     "finding": "fi",
     "note": "no",
     "model": "md",
+    "agent": "ag",
+    "review": "rv",
+    "freeze": "fz",
+    "task": "tk",
 }
 
 

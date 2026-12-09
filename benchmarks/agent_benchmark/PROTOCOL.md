@@ -143,3 +143,12 @@ task.
    complete. The same rule was applied to it: it was set aside (not deleted), the session was
    rerun, and only the rerun is analysed. Its original score was RMSE 12.50 (regret 0.55). No
    other transcript contains the message.
+
+## Erratum (added 2026-12-09, after the 0.2.0 release)
+
+The Design section above describes `patient_response` as "(regression, RMSE)". That is an error
+in this document, found during the 0.3.0 audit. The task as implemented in `tasks.py`, the prompts
+the agents received, and every recorded score treat it as **binary classification of `responded`,
+scored by ROC AUC** (recorded external scores are about 0.69). Because regret was computed with the
+task's own metric and standardised within each task, no analysis or result changes. The original
+text above is left unchanged so that the pre-registration remains as it was committed.

@@ -41,6 +41,14 @@ EXPECTED_TOOLS = {
     "knowledge_search",
     "study_report",
     "ledger_verify",
+    # 0.3: collaboration
+    "study_brief",
+    "overlap_check",
+    "review_submit",
+    "candidate_freeze",
+    "replication_status",
+    "task_list",
+    "agents_list",
 }
 
 

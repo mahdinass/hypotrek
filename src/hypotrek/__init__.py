@@ -1,6 +1,6 @@
 """HypoTrek: an MCP research lab for hypothesis-driven, reproducible machine learning research."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 from hypotrek.errors import HypoTrekError
 

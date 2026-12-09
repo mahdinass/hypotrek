@@ -27,6 +27,15 @@ GROUPS = {
     "Confirmation": ["study_audit", "holdout_evaluate"],
     "Final models": ["model_export", "model_predict", "model_list"],
     "Memory": ["finding_record", "note_add", "knowledge_search"],
+    "Collaboration": [
+        "study_brief",
+        "overlap_check",
+        "review_submit",
+        "candidate_freeze",
+        "replication_status",
+        "task_list",
+        "agents_list",
+    ],
     "Reporting and integrity": ["study_report", "ledger_verify"],
 }
 PIPE = "|"

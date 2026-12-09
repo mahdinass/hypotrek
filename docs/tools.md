@@ -82,6 +82,7 @@ compute budget (defaults: 200 runs, 7200 s compute, 900 s per run, 2 holdout eva
 | `max_compute_seconds` | int |  |  |
 | `run_timeout_seconds` | int |  |  |
 | `max_holdout_evaluations` | int |  |  |
+| `governance` | `open` \| `managed` |  | open (default): single-agent rules. managed: registered agent identities, independent review of confirmatory hypotheses, findings and the final-candidate freeze, and replication before a finding counts as confirmed |
 
 ### `study_status`
 
@@ -109,6 +110,9 @@ Warns about similar hypotheses tested before, including refuted ones.
 | `min_effect` | number |  | Smallest effect that matters, in metric units (default `0.0`) |
 | `metric` | string |  | Defaults to the study's primary metric |
 | `parent_id` | string |  | Hypothesis this one refines |
+| `kind` | `exploratory` \| `confirmatory` |  | confirmatory: binds the exact candidate and reference now (plan is required); only that candidate can test it, and in managed studies only after independent approval (default `exploratory`) |
+| `plan` | object |  | For confirmatory hypotheses: {'candidate': {experiment_run arguments such as model, params, preprocessing, features, seed}, 'reference_run': '<succeeded run id>'} |
+| `idempotency_key` | string |  | Optional client-chosen key; a retried call with the same key returns the original result |
 
 ### `hypothesis_list`
 
@@ -173,6 +177,7 @@ and the existing run is returned instead of spending budget. Poll with run_statu
 | `compute_importance` | bool |  | Permutation importance on split 0 (default `True`) |
 | `allow_duplicate` | bool |  | (default `False`) |
 | `timeout_seconds` | int |  | Per-run timeout (capped by budget) |
+| `idempotency_key` | string |  | Optional client-chosen key; a retried call with the same key returns the original result |
 
 ### `run_status`
 
@@ -205,12 +210,15 @@ Stop a queued or running experiment.
 
 ### `run_reproduce`
 
-Re-execute a run with the identical spec and seed. run_status on the replica reports
-whether the fold scores were reproduced exactly.
+Re-execute a run's exact spec. With the same seed run_status on the replica reports whether
+the fold scores were reproduced exactly; with another seed it is a robustness replication. A
+replication by another agent than the original's counts as independent.
 
 | parameter | type | required | description |
 |---|---|---|---|
 | `run_id` | string | yes |  |
+| `seed` | int |  | Omit for an exact rerun; give another seed to test robustness to the seed |
+| `idempotency_key` | string |  | Optional client-chosen key; a retried call with the same key returns the original result |
 
 ## Analysis
 
@@ -262,6 +270,7 @@ between models.
 |---|---|---|---|
 | `run_id` | string | yes |  |
 | `justification` | string | yes | Why this run is the final candidate (pre-registers the choice) |
+| `idempotency_key` | string |  | Optional client-chosen key; a retried call with the same key returns the original result |
 
 ## Final models
 
@@ -297,7 +306,9 @@ List exported models with the run each one comes from.
 ### `finding_record`
 
 Record a finding backed by evidence (succeeded runs and/or concluded hypotheses). Findings
-persist across sessions and agents and are searchable with knowledge_search.
+persist across sessions and agents and are searchable with knowledge_search. In managed
+studies a finding stays provisional until another agent reviews it (and, if required, its
+hypotheses are independently replicated).
 
 | parameter | type | required | description |
 |---|---|---|---|
@@ -307,6 +318,7 @@ persist across sessions and agents and are searchable with knowledge_search.
 | `evidence_hypotheses` | list[string] |  |  |
 | `confidence` | `low` \| `medium` \| `high` |  | (default `medium`) |
 | `tags` | list[string] |  |  |
+| `idempotency_key` | string |  | Optional client-chosen key; a retried call with the same key returns the original result |
 
 ### `note_add`
 
@@ -329,6 +341,78 @@ Search everything the lab has learned: hypotheses (with verdicts), findings, not
 | `query` | string | yes |  |
 | `study_id` | string |  | Limit to one study; default searches all |
 | `limit` | int |  | (default `10`) |
+
+## Collaboration
+
+### `study_brief`
+
+A compact summary of a study for an agent joining or resuming it: best runs, open and
+concluded hypotheses, findings and their review state, the final candidate, the task board,
+and what is waiting for you (reviews you can give, tasks assigned to you).
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+| `since` | string |  | ISO time; only changes after it |
+
+### `overlap_check`
+
+Check whether an experiment or hypothesis repeats work already in the study (by any agent).
+Reports an identical experiment, similar runs and similar hypotheses. Overlap is a signal to
+consider, not a refusal; an exact duplicate run is deduplicated anyway.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+| `statement` | string |  | A hypothesis you are about to register |
+| `experiment` | object |  | experiment_run arguments you are about to launch |
+
+### `review_submit`
+
+Review another agent's confirmatory hypothesis, finding, final-candidate freeze or run.
+Approving a confirmatory hypothesis lets its candidate run; approving a freeze lets the
+coordinator evaluate it on the holdout. You cannot review your own work.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `target_type` | `hypothesis` \| `finding` \| `freeze` \| `run` | yes |  |
+| `target_id` | string | yes |  |
+| `decision` | `approve` \| `object` | yes |  |
+| `comments` | string | yes | Specific reasons; what you checked |
+| `concerns` | list[string] |  | Methodological problems, one per item |
+
+### `candidate_freeze`
+
+Freeze the study's final candidate before any holdout evaluation (needs the coordinate
+capability). A frozen candidate is not replaced; in managed studies another agent must
+approve the freeze before the holdout can be used.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `run_id` | string | yes |  |
+| `justification` | string | yes | Why this run is the final candidate |
+
+### `replication_status`
+
+Whether a concluded hypothesis held up when other agents re-ran its candidate: each
+replication attempt with its verdict, and whether any independent one agrees.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `hypothesis_id` | string | yes |  |
+
+### `task_list`
+
+The study's task board: research tasks the coordinator delegated, to whom, and their state.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `study_id` | string | yes |  |
+| `status` | `open` \| `assigned` \| `working` \| `completed` \| `failed` \| `cancelled` |  |  |
+
+### `agents_list`
+
+The registered agent identities and their capabilities, and who you are.
 
 ## Reporting and integrity
 

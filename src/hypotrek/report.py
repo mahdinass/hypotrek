@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from hypotrek import __version__, metrics, stats
+from hypotrek import __version__, governance, metrics, stats
 from hypotrek.util import now_iso
 
 
@@ -166,10 +166,16 @@ def render(lab: Any, study_id: str) -> str:
     L.append("")
     if not findings:
         L.append("No findings recorded.")
+    managed = governance.managed(s)
     for f in findings:
         ev = ", ".join(f"`{x}`" for x in f["evidence"]["runs"] + f["evidence"]["hypotheses"])
-        L.append(f"- **{f['statement']}** (confidence: {f['confidence']}; evidence: {ev}; by {f['actor']})")
+        state = f"; status: {governance.finding_state(lab, f)['state']}" if managed else ""
+        L.append(
+            f"- **{f['statement']}** (confidence: {f['confidence']}; evidence: {ev}; by {f['actor']}{state})"
+        )
     L.append("")
+    if managed:
+        L.extend(_collaboration(lab, s))
 
     L.append("## Confirmatory holdout evaluation")
     L.append("")
@@ -256,3 +262,103 @@ def render(lab: Any, study_id: str) -> str:
     )
     L.append("")
     return "\n".join(L)
+
+
+def _collaboration(lab: Any, s: dict[str, Any]) -> list[str]:
+    """Who did what, the reviews, the replications and the final candidate of a managed study."""
+    sid = s["id"]
+    q = lab.ledger.query
+    L = ["## Collaboration and governance", ""]
+    g = governance.settings(s)
+    L.append(
+        f"Managed governance: independent review {'required' if g.get('independent_review') else 'not required'}, "
+        f"replication {'required' if g.get('replication_required') else 'not required'} for confirmed findings, "
+        f"holdout {'only for an approved frozen candidate' if g.get('holdout_requires_freeze') else 'unrestricted'}."
+    )
+    L.append("")
+    actors: dict[str, dict[str, int]] = {}
+    for table, label in (
+        ("runs", "runs"),
+        ("hypotheses", "hypotheses"),
+        ("findings", "findings"),
+        ("reviews", "reviews"),
+        ("freezes", "freezes"),
+    ):
+        for r in q(f"SELECT actor, COUNT(*) AS n FROM {table} WHERE study_id = ? GROUP BY actor", (sid,)):
+            actors.setdefault(r["actor"], {})[label] = r["n"]
+    if actors:
+        L.append("### Contributions")
+        L.append("")
+        cols = ["runs", "hypotheses", "findings", "reviews", "freezes"]
+        L.append(
+            _table(["Agent", *cols], [[a, *[c.get(k, 0) for k in cols]] for a, c in sorted(actors.items())])
+        )
+        L.append("")
+    reviews = q("SELECT * FROM reviews WHERE study_id = ? ORDER BY created", (sid,))
+    L.append("### Reviews")
+    L.append("")
+    if not reviews:
+        L.append("No reviews.")
+    else:
+        L.append(
+            _table(
+                ["Target", "Decision", "Reviewer", "Comments"],
+                [
+                    [
+                        f"{r['target_type']} `{r['target_id']}`",
+                        r["decision"],
+                        r["actor"],
+                        (r["comments"] or "")[:160],
+                    ]
+                    for r in reviews
+                ],
+            )
+        )
+    L.append("")
+    concluded = q(
+        "SELECT id FROM hypotheses WHERE study_id = ? AND status IN ('supported', 'refuted', 'inconclusive') "
+        "ORDER BY created",
+        (sid,),
+    )
+    if concluded:
+        L.append("### Replication")
+        L.append("")
+        rows = []
+        for h in concluded:
+            rep = governance.replication_state(lab, h["id"])
+            attempts = (
+                "; ".join(f"`{a['run_id']}` by {a['actor']}: {a['verdict']}" for a in rep["attempts"])
+                or "none"
+            )
+            rows.append([f"`{h['id']}`", "yes" if rep["replicated"] else "no", attempts])
+        L.append(_table(["Hypothesis", "Independently replicated", "Attempts"], rows))
+        L.append("")
+    freezes = q("SELECT * FROM freezes WHERE study_id = ? ORDER BY created", (sid,))
+    L.append("### Final candidate")
+    L.append("")
+    if not freezes:
+        L.append("No final candidate was frozen.")
+    for f in freezes:
+        L.append(f"- `{f['run_id']}` frozen by {f['actor']} ({f['status']}): {f['justification']}")
+    L.append("")
+    tasks = q("SELECT * FROM tasks WHERE study_id = ? ORDER BY created", (sid,))
+    if tasks:
+        L.append("### Task board")
+        L.append("")
+        L.append(
+            _table(
+                ["Task", "Kind", "Assigned to", "Status", "A2A task"],
+                [
+                    [
+                        f"`{t['id']}`",
+                        t["kind"],
+                        t["assigned_to"] or "",
+                        t["status"],
+                        f"`{t['external_id'] or ''}`",
+                    ]
+                    for t in tasks
+                ],
+            )
+        )
+        L.append("")
+    return L

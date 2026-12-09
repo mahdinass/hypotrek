@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hypotrek"
-version = "0.2.0"
+version = "0.3.0"
 description = "An MCP research lab that lets AI coding agents run hypothesis-driven, reproducible machine learning research."
 readme = "README.md"
 license = "Apache-2.0"
@@ -38,6 +38,12 @@ dependencies = [
 boosting = ["xgboost>=2.0", "lightgbm>=4.3"]
 torch = [
     "torch>=2.4",
+]
+# Agent2Agent (A2A) endpoints for collaborative studies. A2A protocol 1.0 via the official SDK.
+a2a = [
+    "a2a-sdk[http-server]>=1.4.1,<1.5",
+    "uvicorn>=0.30",
+    "httpx>=0.28",
 ]
 
 [project.scripts]

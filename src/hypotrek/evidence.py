@@ -67,6 +67,12 @@ def export_bundle(lab: Any, study_id: str, out_path: str | Path) -> dict[str, An
         "models": q("SELECT * FROM models WHERE study_id = ? ORDER BY created", (study_id,)),
         "findings": q("SELECT * FROM findings WHERE study_id = ? ORDER BY created", (study_id,)),
         "notes": q("SELECT * FROM notes WHERE study_id = ? ORDER BY created", (study_id,)),
+        "reviews": q("SELECT * FROM reviews WHERE study_id = ? ORDER BY created", (study_id,)),
+        "freezes": q("SELECT * FROM freezes WHERE study_id = ? ORDER BY created", (study_id,)),
+        "tasks": [
+            {k: v for k, v in t.items() if k != "brief"}
+            for t in q("SELECT * FROM tasks WHERE study_id = ? ORDER BY created", (study_id,))
+        ],
     }
     ids = {study_id, ds["id"]} | {r["id"] for rows in tables.values() for r in rows}
     dataset = {
@@ -118,6 +124,13 @@ def export_bundle(lab: Any, study_id: str, out_path: str | Path) -> dict[str, An
             events.append(e)
     files["events.jsonl"] = "\n".join(canonical_json(e) for e in events).encode("utf-8")
     files["records/study.json"] = _json(s)
+    # Identities only: names, capabilities and providers, never token hashes.
+    files["records/agents.json"] = _json(
+        [
+            {k: a[k] for k in ("name", "capabilities", "provider", "created", "revoked")}
+            for a in lab.list_agents()
+        ]
+    )
     files["records/dataset.json"] = _json(dataset)
     for name, rows in tables.items():
         files[f"records/{name}.json"] = _json(rows)

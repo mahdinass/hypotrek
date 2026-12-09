@@ -22,7 +22,7 @@ from typing import Any
 from hypotrek.security import LabKeys
 from hypotrek.util import canonical_json, dumps, loads, now_iso, sha256_text
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -170,9 +170,87 @@ CREATE TABLE IF NOT EXISTS notes (
     created TEXT NOT NULL,
     actor TEXT NOT NULL
 );
+
+-- Schema version 3: collaboration, governance and idempotency.
+
+-- Registered agent identities. A token is shown once at creation; only its keyed hash is kept.
+CREATE TABLE IF NOT EXISTS agents (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    token_hash TEXT NOT NULL UNIQUE,
+    capabilities TEXT NOT NULL,
+    provider TEXT,
+    description TEXT,
+    created TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0
+);
+
+-- Results of mutating calls that carried an idempotency key, per actor.
+CREATE TABLE IF NOT EXISTS idempotency (
+    actor TEXT NOT NULL,
+    key TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    entity_id TEXT,
+    created TEXT NOT NULL,
+    PRIMARY KEY (actor, key)
+);
+
+-- Independent reviews of hypotheses, findings, runs and final candidates.
+CREATE TABLE IF NOT EXISTS reviews (
+    id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL REFERENCES studies(id),
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    comments TEXT NOT NULL,
+    concerns TEXT,
+    created TEXT NOT NULL,
+    actor TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reviews_target ON reviews(target_type, target_id);
+
+-- Final candidates frozen for confirmatory holdout evaluation.
+CREATE TABLE IF NOT EXISTS freezes (
+    id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL REFERENCES studies(id),
+    run_id TEXT NOT NULL REFERENCES runs(id),
+    justification TEXT NOT NULL,
+    status TEXT NOT NULL,
+    created TEXT NOT NULL,
+    actor TEXT NOT NULL
+);
+
+-- Research tasks on the coordination board (also the record of delegated A2A tasks).
+CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    study_id TEXT NOT NULL REFERENCES studies(id),
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    brief TEXT NOT NULL,
+    assigned_to TEXT,
+    status TEXT NOT NULL,
+    depends_on TEXT,
+    result TEXT,
+    error TEXT,
+    external_id TEXT,
+    usage TEXT,
+    created TEXT NOT NULL,
+    updated TEXT NOT NULL,
+    actor TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tasks_study ON tasks(study_id);
 """
 
 GENESIS = "0" * 64
+
+
+def _statements(script: str) -> list[str]:
+    """Split the schema into statements (no statement contains a semicolon inside it)."""
+    lines = [ln for ln in script.splitlines() if not ln.strip().startswith("--")]
+    return [s.strip() for s in "\n".join(lines).split(";") if s.strip()]
+
 
 # Columns stored as JSON text; decoded automatically on read.
 JSON_COLUMNS = {
@@ -196,6 +274,14 @@ JSON_COLUMNS = {
     "exposures",
     "notes",
     "manifest",
+    "capabilities",
+    "governance",
+    "binding",
+    "concerns",
+    "brief",
+    "depends_on",
+    "result",
+    "usage",
 }
 
 
@@ -212,11 +298,24 @@ def _decode(row: sqlite3.Row | None) -> dict[str, Any] | None:
 # Columns added after schema version 1. Labs created by older versions gain them on open.
 _ADDED_COLUMNS = {
     "datasets": {"lineage": "TEXT", "exposures": "TEXT"},
-    "holdout_evals": {"notes": "TEXT"},
+    "holdout_evals": {
+        "notes": "TEXT",
+        "reserved_seconds": "REAL",
+        "independent": "INTEGER",
+        "freeze_id": "TEXT",
+    },
+    # Version 3
+    "runs": {"reserved_seconds": "REAL", "evidence_class": "TEXT"},
+    "models": {"reserved_seconds": "REAL"},
+    "studies": {"governance": "TEXT"},
+    "hypotheses": {"kind": "TEXT", "binding": "TEXT", "review_status": "TEXT"},
+    "findings": {"status": "TEXT"},
 }
 
 
 def _migrate(con: sqlite3.Connection) -> None:
+    row = con.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+    before = int(row[0]) if row else None
     for table, cols in _ADDED_COLUMNS.items():
         have = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
         for col, decl in cols.items():
@@ -227,6 +326,14 @@ def _migrate(con: sqlite3.Connection) -> None:
         "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (str(SCHEMA_VERSION),),
     )
+    if before is None or before < 3:
+        # Runs queued before version 3 did not record a compute reservation; reserve their timeout.
+        con.execute(
+            "UPDATE runs SET reserved_seconds = CAST(json_extract(spec, '$.timeout_seconds') AS REAL) "
+            "WHERE reserved_seconds IS NULL"
+        )
+        con.execute("UPDATE hypotheses SET kind = 'exploratory' WHERE kind IS NULL")
+        con.execute("UPDATE findings SET status = 'recorded' WHERE status IS NULL")
 
 
 class Ledger:
@@ -246,8 +353,15 @@ class Ledger:
         con = self._connect()
         try:
             con.execute("PRAGMA journal_mode = WAL")
-            con.executescript(SCHEMA)
-            _migrate(con)
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                for stmt in _statements(SCHEMA):
+                    con.execute(stmt)
+                _migrate(con)
+                con.execute("COMMIT")
+            except BaseException:
+                con.execute("ROLLBACK")
+                raise
         finally:
             con.close()
 
