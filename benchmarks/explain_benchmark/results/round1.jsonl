@@ -1,0 +1,18 @@
+{"run": "run16", "task": "houses", "planted": "healthy", "score": 0.718, "missed_goal": false, "verdict": "worked", "named": [], "possible": []}
+{"run": "run17", "task": "stripes", "planted": "healthy", "score": 0.999, "missed_goal": false, "verdict": "worked", "named": [], "possible": []}
+{"run": "run01", "task": "houses", "planted": "steps_too_large", "score": -0.002, "missed_goal": true, "verdict": "explained", "named": ["labels_unrelated"], "possible": []}
+{"run": "run02", "task": "houses", "planted": "input_scale", "score": -3.473, "missed_goal": true, "verdict": "explained", "named": ["input_scale", "overfitting"], "possible": []}
+{"run": "run11", "task": "tokens", "planted": "softmax_twice", "score": 0.501, "missed_goal": true, "verdict": "explained", "named": ["softmax_twice"], "possible": []}
+{"run": "run03", "task": "houses", "planted": "bad_data_values", "score": NaN, "missed_goal": true, "verdict": "explained", "named": ["overflow"], "possible": []}
+{"run": "run18", "task": "tokens", "planted": "healthy", "score": 1.0, "missed_goal": false, "verdict": "worked", "named": [], "possible": []}
+{"run": "run04", "task": "houses", "planted": "eval_input_differs", "score": -93651.82, "missed_goal": true, "verdict": "explained", "named": ["eval_input_differs"], "possible": []}
+{"run": "run05", "task": "houses", "planted": "steps_too_small", "score": -3.471, "missed_goal": true, "verdict": "explained", "named": ["steps_too_small"], "possible": []}
+{"run": "run12", "task": "tokens", "planted": "labels_unrelated", "score": 0.46, "missed_goal": true, "verdict": "explained", "named": ["labels_unrelated"], "possible": []}
+{"run": "run07", "task": "stripes", "planted": "leftover_gradients", "score": 0.261, "missed_goal": true, "verdict": "explained", "named": ["leftover_gradients"], "possible": []}
+{"run": "run06", "task": "houses", "planted": "vanishing_gradients", "score": 0.458, "missed_goal": true, "verdict": "open", "named": [], "possible": ["stopped_early"]}
+{"run": "run08", "task": "stripes", "planted": "eval_in_training_mode", "score": 0.995, "missed_goal": false, "verdict": "worked", "named": [], "possible": []}
+{"run": "run14", "task": "houses", "planted": null, "score": 0.37, "missed_goal": true, "verdict": "open", "named": [], "possible": ["stopped_early"]}
+{"run": "run13", "task": "tokens", "planted": null, "score": 0.5, "missed_goal": true, "verdict": "open", "named": [], "possible": ["labels_unrelated", "same_output"]}
+{"run": "run09", "task": "stripes", "planted": "frozen_layers", "score": 0.956, "missed_goal": false, "verdict": "worked", "named": [], "possible": []}
+{"run": "run15", "task": "stripes", "planted": null, "score": 0.795, "missed_goal": true, "verdict": "unknown", "named": [], "possible": []}
+{"run": "run10", "task": "stripes", "planted": "overfitting", "score": 0.981, "missed_goal": false, "verdict": "worked", "named": [], "possible": []}
