@@ -113,7 +113,6 @@ def test_a_run_that_worked_still_reports_a_bug(tmp_path: Path) -> None:
         ("frozen_layers", {"model": {"parameters_not_in_optimizer": ["a.weight"]}}),
         ("steps_too_large", {"layer": {"update_ratio": 0.8}, "loss": [0.7, 3, 9, 5, 4, 6] * 20}),
         ("steps_too_small", {"layer": {"update_ratio": 1e-6}, "loss": [0.7 - 1e-4 * i for i in range(120)]}),
-        ("overflow", {"layer": {"grad_norm": "nan"}}),
         ("inactive_units", {"layer": {"in_inactive": 0.97}, "loss": [0.69] * 120}),
         ("eval_in_training_mode", None),
     ],
@@ -126,6 +125,62 @@ def test_each_signature_is_recognized(tmp_path: Path, cause: str, change: dict |
             "evals": [{"eval_mode": False, "eval_input": table}],
         }
     assert causes(make(tmp_path / "r", **change)) == [cause]
+
+
+def edit_signals(run: Path, change) -> Path:
+    rows = [json.loads(line) for line in (run / "signals.jsonl").read_text().splitlines()]
+    (run / "signals.jsonl").write_text("".join(json.dumps(change(r)) + "\n" for r in rows))
+    return run
+
+
+def test_overflow_is_named_only_after_growth(tmp_path: Path) -> None:
+    """A single bad value also ends in NaN, so NaN alone does not show that numbers grew too large."""
+
+    def breaks(growth: float):
+        def change(r: dict) -> dict:
+            for la in r.get("layers", []):
+                la["grad_norm"] = 0.5 * growth ** (r["update"] / 50) if r["update"] < 100 else "nan"
+            return r
+
+        return change
+
+    assert causes(edit_signals(make(tmp_path / "grew"), breaks(1000))) == ["overflow"]
+    sudden = explain(edit_signals(make(tmp_path / "sudden"), breaks(1)))
+    assert sudden["causes"] == []
+    assert "overflow" in {c["id"] for c in sudden["still_possible"]}
+
+
+def test_a_bad_row_in_an_unsampled_batch_is_still_found(tmp_path: Path) -> None:
+    run = make(tmp_path / "r", row={"bad_input_so_far": True}, layer={"grad_norm": "nan"})
+    assert causes(run) == ["bad_data_values"]
+
+
+def test_a_huge_first_loss_does_not_hide_steps_that_are_too_large(tmp_path: Path) -> None:
+    # The loss falls by over 90%, but only from a height that the first updates caused.
+    loss = [5.0] + [900 * 0.93**i + 1.3 for i in range(159)]
+
+    def first_steps(r: dict) -> dict:
+        for la in r.get("layers", []):
+            la["update_ratio"] = 9.0 if r["update"] < 3 else 0.0005
+        return r
+
+    out = explain(edit_signals(make(tmp_path / "r", acc=0.5, loss=loss), first_steps))
+    assert [c["id"] for c in out["causes"]] == ["steps_too_large"]
+
+
+def test_an_unstable_loss_is_not_called_memorizing(tmp_path: Path) -> None:
+    loss = [3.0] * 10 + [0.4] * 100 + [0.9] * 50
+    out = explain(make(tmp_path / "r", loss=loss, val=[2, 1, 0.8, 1, 2, 3, 3, 3, 3, 3]))
+    assert "overfitting" not in {c["id"] for c in out["causes"]}
+
+
+def test_fading_gradients_are_named_even_if_the_last_layers_learn(tmp_path: Path) -> None:
+    def fade(r: dict) -> dict:
+        for la, g in zip(r.get("layers", []), (1e-9, 1e-4, 1.0)):
+            la["grad_norm"] = g
+        return r
+
+    assert causes(edit_signals(make(tmp_path / "r", acc=0.75), fade)) == ["vanishing_gradients"]
 
 
 def test_overfitting_needs_validation_loss(tmp_path: Path) -> None:

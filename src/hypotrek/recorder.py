@@ -32,6 +32,16 @@ MAX_RANK = 256  # units (and rows) used for the effective rank
 SMALL_LAYER = 4  # layers with fewer inputs than this get no rank or inactivity figures
 
 
+def _weight(layer: Any) -> Any:
+    """The matrix that stands for a layer: its weight, or the input weights of a recurrent or attention
+    layer. None for modules without one."""
+    for name in ("weight", "weight_ih_l0", "in_proj_weight"):
+        w = getattr(layer, name, None)
+        if hasattr(w, "dim") and w.dim() >= 2:
+            return w
+    return None
+
+
 def _git_commit() -> str | None:
     try:
         out = subprocess.run(
@@ -80,6 +90,7 @@ class _Watched:
         self.before: dict[str, Any] = {}
         self.row: dict[str, Any] | None = None
         self.next_eval = 0
+        self.bad_input: Any = None
 
 
 class Recorder:
@@ -137,10 +148,7 @@ class Recorder:
         layers = [
             (n or "layer", m)
             for n, m in model.named_modules()
-            if getattr(m, "weight", None) is not None
-            and torch.is_tensor(m.weight)
-            and m.weight.dim() >= 2
-            and not isinstance(m, torch.nn.Embedding | torch.nn.EmbeddingBag)
+            if _weight(m) is not None and not isinstance(m, torch.nn.Embedding | torch.nn.EmbeddingBag)
         ]
         w = _Watched(name, model, optimizer, layers)
         in_optimizer = {id(p) for g in optimizer.param_groups for p in g["params"]}
@@ -227,9 +235,8 @@ class Recorder:
     @staticmethod
     def _probe_weight(w: _Watched) -> Any:
         trained = {id(p) for g in w.optimizer.param_groups for p in g["params"]}
-        return next(
-            (la.weight for _, la in w.layers if la.weight.requires_grad and id(la.weight) in trained), None
-        )
+        weights = [_weight(la) for _, la in w.layers]
+        return next((p for p in weights if p.requires_grad and id(p) in trained), None)
 
     def _carried_grad(self, w: _Watched) -> bool | None:
         """Does this update contain gradient from before the previous update? True when the gradient
@@ -274,9 +281,10 @@ class Recorder:
             carried = self._carried_grad(w)
             grads, rows = {}, {}
             for name, layer in w.layers:
-                g = layer.weight.grad
+                weight = _weight(layer)
+                g = weight.grad
                 grads[name] = None if g is None else _num(g.norm())
-                rows[name] = layer.weight.detach().clone()
+                rows[name] = weight.detach().clone()
         w.before = rows
         w.row = {
             "update": w.updates,
@@ -284,6 +292,7 @@ class Recorder:
             "seconds": round(t - self._started, 3),
             "training_mode": w.train_mode,
             "carried_grad": carried,
+            "bad_input_so_far": None if w.bad_input is None else bool(w.bad_input),
             "input": w.train_input,
             "output": w.output,
             "layers": [{"name": n, "grad_norm": grads[n], **w.seen.get(n, {})} for n in self._order(w)],
@@ -297,7 +306,7 @@ class Recorder:
         w.updates += 1
         if w.row is not None:
             with torch.no_grad():
-                weights = {n: layer.weight for n, layer in w.layers}
+                weights = {n: _weight(layer) for n, layer in w.layers}
                 for r in w.row["layers"]:
                     old = w.before[r["name"]]
                     size = old.norm()
@@ -398,6 +407,11 @@ class Recorder:
         if not args or not torch.is_tensor(args[0]):
             return
         if torch.is_grad_enabled():
+            if args[0].is_floating_point():
+                # Every batch counts here: one bad row is enough. The flag stays on the device and is
+                # only read at sampled updates, so this never makes a GPU wait.
+                bad = ~torch.isfinite(args[0].detach().sum())
+                w.bad_input = bad if w.bad_input is None else w.bad_input | bad
             if w.handles:
                 t = time.perf_counter()
                 w.train_input = self._table_stats(args[0]) or w.train_input

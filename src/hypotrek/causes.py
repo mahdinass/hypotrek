@@ -124,6 +124,23 @@ class View:
         first, last = self.smooth_ends(self.train_loss)
         return (first - last) / abs(first) if first and math.isfinite(first) else math.nan
 
+    def poor(self) -> bool:
+        """Did the run learn little? Judged by the goal when it allows that: the first loss can be so
+        high that a useless model still removes most of it."""
+        metric, base, target = (self.goal.get(k) for k in ("metric", "baseline", "target"))
+        values = [x for _, x in self.metrics.get(metric, []) if math.isfinite(x)]
+        if base is not None and target is not None and number(target) != number(base) and values:
+            k = max(1, len(values) // 5)
+            return not (median(values[-k:]) - number(base)) / (number(target) - number(base)) > 0.5
+        return not self.train_drop() > 0.5
+
+    def loss_is_steady(self) -> bool:
+        """The training loss ends near its best level, rather than jumping about or climbing."""
+        s = [x for x in self.train_loss if math.isfinite(x)]
+        k = max(1, len(s) // 10)
+        best = min(median(s[i : i + k]) for i in range(0, len(s) - k + 1))
+        return median(s[-max(1, len(s) // 4) :]) <= 1.3 * best
+
     def still_falling(self) -> float:
         """Share of the total fall in training loss that happened in the last fifth of training."""
         s = [v for v in self.train_loss if math.isfinite(v)]
@@ -166,6 +183,10 @@ class Cause:
 # ---------------------------------------------------------------------------------------------- rules
 def _bad_data_values(v: View) -> Judgement:
     for r in v.updates:
+        if r.get("bad_input_so_far"):
+            return SUPPORTED, [
+                f"By update {r['update']}, at least one training batch of {r['model']} held NaN or infinity."
+            ]
         share = number((r.get("input") or {}).get("nonfinite", 0))
         if share > 0:
             return SUPPORTED, [
@@ -175,6 +196,24 @@ def _bad_data_values(v: View) -> Judgement:
 
 
 def _overflow(v: View) -> Judgement:
+    status, facts = _first_nonfinite(v)
+    if status != SUPPORTED:
+        return status, facts
+    # Growth before the break is what tells an overflow from a single bad operation or value.
+    sizes = [
+        max(
+            (abs(number(la.get(k, 0))) for la in r["layers"] for k in ("grad_norm", "weight_norm")), default=0
+        )
+        for r in v.updates
+    ]
+    sizes = [s for s in sizes if math.isfinite(s) and s > 0]
+    grew = max(sizes) / sizes[0] if sizes else math.nan
+    if grew > 100:
+        return SUPPORTED, [*facts, f"Gradients or weights had grown {fmt(grew)} times before that."]
+    return POSSIBLE, [*facts, "It came suddenly: gradients and weights had not grown much before that."]
+
+
+def _first_nonfinite(v: View) -> Judgement:
     bad_loss = next((i for i, x in enumerate(v.train_loss) if not math.isfinite(x)), None)
     for r in v.updates:
         for layer in r["layers"]:
@@ -190,22 +229,23 @@ def _overflow(v: View) -> Judgement:
 
 
 def _steps_too_large(v: View) -> Judgement:
-    sizes = [
-        median([number(layer.get("update_ratio")) for layer in r["layers"]])
-        for r in v.updates
-        if r["update"] >= 3
+    steps = [
+        (r["update"], median([number(layer.get("update_ratio")) for layer in r["layers"]])) for r in v.updates
     ]
-    sizes = [s for s in sizes if math.isfinite(s)]
+    largest = max((s for _, s in steps if math.isfinite(s)), default=math.nan)
+    sizes = [s for u, s in steps if u >= 3 and math.isfinite(s)]
     k = max(1, len(sizes) // 5)
     peak = max((median(sizes[i : i + k]) for i in range(0, len(sizes) - k + 1)), default=math.nan)
-    drop = v.train_drop()
     finite = [x for x in v.train_loss if math.isfinite(x)]
     rose = bool(finite) and max(finite) > 3 * abs(v.smooth_ends(v.train_loss)[0])
-    facts = [f"Each update changed the weights by up to {fmt(100 * peak)}% (about 0.1% to 1% is usual)."]
+    facts = [
+        f"Updates changed the weights by up to {fmt(100 * peak)}% for a stretch, and {fmt(100 * largest)}% "
+        "at most (about 0.1% to 1% is usual)."
+    ]
     if rose:
         facts.append("The training loss at some point rose to over three times its starting value.")
-    poor = not drop > 0.5
-    if peak > 0.1 and (poor or rose):
+    poor = v.poor()
+    if (peak > 0.1 or largest > 1) and (poor or rose):
         return SUPPORTED, facts
     if peak > 0.03 and (poor or rose):
         return POSSIBLE, facts
@@ -255,8 +295,8 @@ def _vanishing_gradients(v: View) -> Judgement:
             ]
     if not facts:
         return RULED_OUT, ["Fewer than three trained layers, so gradients have no depth to fade over."]
-    poor = not v.train_drop() > 0.3
-    if worst < 1e-3 and poor:
+    poor = v.poor()
+    if worst < 1e-4 or (worst < 1e-3 and poor):
         return SUPPORTED, facts
     return (POSSIBLE if worst < 1e-2 and poor else RULED_OUT), facts
 
@@ -269,7 +309,7 @@ def _inactive_units(v: View) -> Judgement:
             if share > worst:
                 worst = share
                 facts = [f"{share:.0%} of the units feeding layer {name} of {m} were zero for every input."]
-    poor = not v.train_drop() > 0.5
+    poor = v.poor()
     if worst >= 0.9 and poor:
         return SUPPORTED, facts
     return (POSSIBLE if worst >= 0.5 and poor else RULED_OUT), facts
@@ -282,8 +322,7 @@ def _same_output(v: View) -> Judgement:
     facts = [f"The output varied between inputs by {fmt(100 * spread)}% of its size late in training."]
     if math.isfinite(top):
         facts.append(f"The most common predicted class covered {top:.0%} of a batch.")
-    if spread < 0.01:
-        return SUPPORTED, facts
+    # This describes how the run failed, not why, so it is never more than a lead.
     return (POSSIBLE if spread < 0.05 or top > 0.98 else RULED_OUT), facts
 
 
@@ -334,7 +373,7 @@ def _input_scale(v: View) -> Judgement:
     size = median([number(i["max_abs"]) for i in rows])
     ratio = high / low if low and low > 0 else math.nan
     facts = [f"Input values reach {fmt(size)}; feature spreads run from {fmt(low)} to {fmt(high)}."]
-    poor = not v.train_drop() > 0.5 or v.step_size("early") > 0.03
+    poor = v.poor() or v.step_size("early") > 0.03
     if high > 100 and (ratio > 1000 or poor):
         return SUPPORTED, facts
     return (POSSIBLE if high > 20 else RULED_OUT), facts
@@ -389,7 +428,12 @@ def _overfitting(v: View) -> Judgement:
     val = [x for x in v.val_loss if math.isfinite(x)]
     if len(val) < 3:
         return NOT_RECORDED, ["Too few finite validation losses."]
-    last_train, last_val, best = v.smooth_ends(v.train_loss)[1], v.smooth_ends(val)[1], min(val)
+    last_train, best = v.smooth_ends(v.train_loss)[1], min(val)
+    last_val = median(val[-max(2, len(val) // 4) :])
+    if not v.loss_is_steady():
+        return RULED_OUT, [
+            "The training loss itself was unstable or rising, which memorizing does not cause."
+        ]
     facts = [
         f"Final loss: {fmt(last_train)} on training data, {fmt(last_val)} on validation data "
         f"(best validation loss {fmt(best)})."
@@ -405,10 +449,17 @@ def _labels_unrelated(v: View) -> Judgement:
     if v.beats_baseline():
         return RULED_OUT, ["Validation got clearly better than the trivial baseline."]
     facts = ["Validation never got clearly better than the trivial baseline."]
-    if v.train_drop() > 0.3:
+    val = [x for x in v.val_loss if math.isfinite(x)]
+    train = v.smooth_ends(v.train_loss)[1]
+    if not val:
+        return POSSIBLE, [
+            *facts,
+            "Without a validation loss, it is unclear whether the model fitted anything.",
+        ]
+    if v.train_drop() > 0.3 and train < 0.7 * median(val[-max(2, len(val) // 4) :]):
         return SUPPORTED, [
             *facts,
-            f"The model still fitted its training data (training loss fell {v.train_drop():.0%}).",
+            "The model did fit its training data, far better than the validation data.",
         ]
     return POSSIBLE, [*facts, "The model did not fit its training data either."]
 
@@ -510,6 +561,7 @@ CAUSES: tuple[Cause, ...] = (
             "too_simple",
             "stopped_early",
             "labels_unrelated",
+            "overfitting",
         ),
     ),
     Cause(
@@ -526,6 +578,7 @@ CAUSES: tuple[Cause, ...] = (
             "labels_unrelated",
             "vanishing_gradients",
             "stopped_early",
+            "overfitting",
         ),
     ),
     Cause(

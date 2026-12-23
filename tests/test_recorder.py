@@ -235,3 +235,51 @@ def test_sampling_pauses_when_over_budget(tmp_path: Path) -> None:
     start = time.perf_counter()
     train(tmp_path / "s", steps=200, model=Net())
     assert time.perf_counter() - start < 30
+
+
+def test_one_bad_row_is_noticed_in_any_batch(tmp_path: Path) -> None:
+    x = torch.randn(200, 4)
+    x[170, 1] = float("nan")
+    model = torch.nn.Linear(4, 1)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.0)
+    rec = Recorder(tmp_path / "r", budget=0.0, grace=0.0)
+    rec.watch(model, optimizer)
+    for i in range(40):
+        # The bad row comes once, in an update that is not sampled.
+        batch = x[168:176] if i == 23 else x[:8]
+        optimizer.zero_grad()
+        model(batch).sum().backward()
+        optimizer.step()
+    rec.budget, rec.grace = 1.0, 10.0
+    for _ in range(3):
+        optimizer.zero_grad()
+        model(x[:8]).sum().backward()
+        optimizer.step()
+    rec.finish()
+    rows = [json.loads(line) for line in (tmp_path / "r" / "signals.jsonl").read_text().splitlines()]
+    assert 23 not in [r["update"] for r in rows]
+    assert rows[0]["bad_input_so_far"] is False and rows[-1]["bad_input_so_far"] is True
+
+
+def test_recurrent_layers_are_recorded(tmp_path: Path) -> None:
+    class Sequence(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.gru = torch.nn.GRU(3, 16, batch_first=True)
+            self.head = torch.nn.Linear(16, 1)
+
+        def forward(self, x):
+            return self.head(self.gru(x)[0][:, -1])
+
+    model = Sequence()
+    optimizer = torch.optim.Adam(model.parameters())
+    with Recorder(tmp_path / "r") as rec:
+        rec.watch(model, optimizer)
+        for _ in range(4):
+            optimizer.zero_grad()
+            model(torch.randn(8, 12, 3)).square().mean().backward()
+            optimizer.step()
+    assert rec.run["models"]["model"]["layers"] == ["gru", "head"]
+    rows = [json.loads(line) for line in (tmp_path / "r" / "signals.jsonl").read_text().splitlines()]
+    gru = rows[-1]["layers"][0]
+    assert gru["name"] == "gru" and gru["grad_norm"] > 0 and gru["update_ratio"] > 0 and gru["in_units"] == 3

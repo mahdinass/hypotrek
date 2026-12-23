@@ -1,4 +1,8 @@
-"""Make every run, then judge it. usage: run.py OUT_DIR HOUSES_CSV [NAME ...]"""
+"""Make every run, then judge it.
+
+usage: run.py OUT_DIR HOUSES_CSV [NAME ...]      round 1
+       run.py OUT_DIR round2 [NAME ...]          round 2, which needs no data file
+"""
 
 from __future__ import annotations
 
@@ -8,22 +12,25 @@ import subprocess
 import sys
 from pathlib import Path
 
-from scenarios import GOALS, SCENARIOS, script
+import scenarios
+import scenarios_round2
 
 from hypotrek.explain import write_note
 
 
 def main() -> None:
-    out, houses = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-    names = sys.argv[3:] or list(SCENARIOS)
+    out = Path(sys.argv[1]).resolve()
+    chosen = scenarios_round2 if sys.argv[2] == "round2" else scenarios
+    data = [] if chosen is scenarios_round2 else [str(Path(sys.argv[2]).resolve())]
+    names = sys.argv[3:] or list(chosen.SCENARIOS)
     for name in names:
-        task, _, planted, _ = SCENARIOS[name]
+        task, _, planted, _ = chosen.SCENARIOS[name]
         folder = out / name
         folder.mkdir(parents=True)
-        (folder / "train_recorded.py").write_text(script(name, record=True))
-        (folder / "train.py").write_text(script(name))
+        (folder / "train_recorded.py").write_text(chosen.script(name, record=True))
+        (folder / "train.py").write_text(chosen.script(name))
         done = subprocess.run(
-            [sys.executable, "train_recorded.py", str(houses)], cwd=folder, capture_output=True, text=True
+            [sys.executable, "train_recorded.py", *data], cwd=folder, capture_output=True, text=True
         )
         if done.returncode:
             print(name, "crashed", done.stderr[-500:])
@@ -32,7 +39,7 @@ def main() -> None:
         with open(folder / "log.csv") as f:
             score = [float(r["val_score"]) for r in csv.DictReader(f) if r["val_score"]][-1]
         named = [c["id"] for c in verdict["causes"]]
-        harmful = not score >= GOALS[task][0]
+        harmful = not score >= chosen.GOALS[task][0]
         row = {
             "run": name,
             "task": task,
