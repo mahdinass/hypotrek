@@ -41,6 +41,10 @@ EXPECTED_TOOLS = {
     "knowledge_search",
     "study_report",
     "ledger_verify",
+    # training runs outside the lab
+    "training_preflight",
+    "training_explain",
+    "training_compare",
     # 0.3: collaboration
     "study_brief",
     "overlap_check",

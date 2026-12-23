@@ -36,6 +36,7 @@ GROUPS = {
         "task_list",
         "agents_list",
     ],
+    "Training runs outside the lab": ["training_preflight", "training_explain", "training_compare"],
     "Reporting and integrity": ["study_report", "ledger_verify"],
 }
 PIPE = "|"

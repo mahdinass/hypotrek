@@ -417,6 +417,43 @@ The study's task board: research tasks the coordinator delegated, to whom, and t
 
 The registered agent identities and their capabilities, and who you are.
 
+## Training runs outside the lab
+
+### `training_preflight`
+
+Call this before any training run that takes more than a few minutes. It says which causes
+of failure could not be told apart afterwards, and the exact lines to add to the script, so
+that a poor result does not have to be repeated to be understood. Works on PyTorch scripts
+outside the lab: add `from hypotrek.recorder import Recorder`, `rec = Recorder(folder,
+goal=...)`, `rec.watch(model, optimizer)`, `rec.log(step, train_loss=...)`, `rec.finish()`.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `run_path` | string |  | Folder of a short trial run made with hypotrek.recorder |
+| `recorded` | list[string] |  | Instead of a trial run: the signals the script records. An empty list returns all |
+
+### `training_explain`
+
+Call this after a training run, before proposing the next one. Returns the most likely
+cause with its evidence, what is still possible, what could not be checked, and the cheapest
+next test. Saves the same as verdict.md in the run's folder. Report "open" and "unknown" as
+they are: do not name a cause that the evidence does not support.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `run_path` | string | yes | Folder of a finished run made with hypotrek.recorder |
+
+### `training_compare`
+
+Find the recorded signals that separate weak runs from good ones, and since when. Use it
+when seeds or settings that should behave alike do not. The result is a list of leads to
+test, with the number that would separate by luck.
+
+| parameter | type | required | description |
+|---|---|---|---|
+| `weak` | list[string] | yes | Folders of the runs that did poorly |
+| `good` | list[string] | yes | Folders of comparable runs that did well |
+
 ## Reporting and integrity
 
 ### `study_report`

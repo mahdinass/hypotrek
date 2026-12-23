@@ -1,5 +1,5 @@
-"""Command line interface: ``hypotrek serve | init | status | report | verify | doctor | setup | agents |
-collab | a2a | evidence``."""
+"""Command line interface: ``hypotrek serve | init | status | report | verify | doctor | setup | preflight |
+explain | agents | collab | a2a | evidence``."""
 
 from __future__ import annotations
 
@@ -85,6 +85,48 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     root = resolve_lab_root(args.lab)
     print(f"  lab            {root} ({'exists' if (root / 'lab.json').exists() else 'not created yet'})")
+    return 0
+
+
+def cmd_preflight(args: argparse.Namespace) -> int:
+    from hypotrek.causes import SIGNALS
+    from hypotrek.explain import preflight
+
+    if args.run is None and not args.recorded:
+        print("The signals HypoTrek can use, and how to record them:\n")
+        for name, how in SIGNALS.items():
+            print(f"  {name:<13} {how}")
+        print("\nNext: hypotrek preflight TRIAL_RUN, or --recorded train_loss,val_loss,...")
+        return 0
+    recorded = [s.strip() for s in args.recorded.split(",") if s.strip()] if args.recorded else None
+    out = preflight(args.run, recorded)
+    if args.json:
+        print(json.dumps(out, indent=2))
+        return 0 if out["ready"] else 1
+    if out["ready"]:
+        print("Ready. If this run fails, every cause HypoTrek knows can be checked.")
+    else:
+        print("If this run fails, these causes could not be told apart:\n")
+        for c in out["could_not_explain"]:
+            print(f"  - {c['title']}")
+        print("\nAdd before running:\n")
+        for a in out["add_before_running"]:
+            print(f"  - {a['how']}")
+    if out.get("also"):
+        print(f"\n{out['also']}")
+    return 0 if out["ready"] else 1
+
+
+def cmd_explain(args: argparse.Namespace) -> int:
+    from hypotrek.explain import compare, to_markdown, write_note
+
+    if args.good:
+        print(json.dumps(compare(args.run, args.good), indent=2))
+        return 0
+    for run in args.run:
+        result, note = write_note(run)
+        print(json.dumps(result, indent=2) if args.json else to_markdown(result, Path(run).name))
+        print(f"Saved to {note}", file=sys.stderr)
     return 0
 
 
@@ -327,6 +369,18 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("verify", help="Verify ledger integrity").set_defaults(func=cmd_verify)
     sub.add_parser("doctor", help="Check the installation").set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("preflight", help="Before a run: which failures could you not explain afterwards?")
+    p.add_argument("run", nargs="?", help="Folder of a short trial run made with hypotrek.recorder")
+    p.add_argument("--recorded", help="Instead of a trial run: comma-separated signals the script records")
+    p.add_argument("--json", action="store_true", help="Print JSON")
+    p.set_defaults(func=cmd_preflight)
+
+    p = sub.add_parser("explain", help="After a run: why did it work or fail?")
+    p.add_argument("run", nargs="+", help="Folder of a recorded run")
+    p.add_argument("--good", nargs="+", help="Good runs to compare with: shows what separates them")
+    p.add_argument("--json", action="store_true", help="Print JSON")
+    p.set_defaults(func=cmd_explain)
 
     p = sub.add_parser("evidence", help="Export or verify signed evidence bundles")
     ev = p.add_subparsers(dest="evidence_command", required=True)

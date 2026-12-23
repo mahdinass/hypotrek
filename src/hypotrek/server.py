@@ -14,6 +14,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from hypotrek import __version__, models
+from hypotrek import explain as explain_runs
 from hypotrek.errors import HypoTrekError
 from hypotrek.lab import Lab
 from hypotrek.protocol import PROTOCOL, SERVER_INSTRUCTIONS, session_prompt
@@ -706,6 +707,50 @@ def build_server(
             "you": {"name": me["name"], "capabilities": me["capabilities"]} if me else {"name": lab.actor},
             "agents": lab.list_agents(),
         }
+
+    # ------------------------------------------------------------------ explaining training runs
+    @tool(READ)
+    def training_preflight(
+        run_path: Annotated[
+            str | None, Field(description="Folder of a short trial run made with hypotrek.recorder")
+        ] = None,
+        recorded: Annotated[
+            list[str] | None,
+            Field(
+                description="Instead of a trial run: the signals the script records. An empty list returns all"
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Call this before any training run that takes more than a few minutes. It says which causes
+        of failure could not be told apart afterwards, and the exact lines to add to the script, so
+        that a poor result does not have to be repeated to be understood. Works on PyTorch scripts
+        outside the lab: add `from hypotrek.recorder import Recorder`, `rec = Recorder(folder,
+        goal=...)`, `rec.watch(model, optimizer)`, `rec.log(step, train_loss=...)`, `rec.finish()`.
+        """
+        return explain_runs.preflight(run_path, recorded)
+
+    @tool(WRITE)
+    def training_explain(
+        run_path: Annotated[str, Field(description="Folder of a finished run made with hypotrek.recorder")],
+    ) -> dict[str, Any]:
+        """Call this after a training run, before proposing the next one. Returns the most likely
+        cause with its evidence, what is still possible, what could not be checked, and the cheapest
+        next test. Saves the same as verdict.md in the run's folder. Report "open" and "unknown" as
+        they are: do not name a cause that the evidence does not support.
+        """
+        result, note = explain_runs.write_note(run_path)
+        return round_floats({**result, "note_path": str(note)})
+
+    @tool(READ)
+    def training_compare(
+        weak: Annotated[list[str], Field(description="Folders of the runs that did poorly")],
+        good: Annotated[list[str], Field(description="Folders of comparable runs that did well")],
+    ) -> dict[str, Any]:
+        """Find the recorded signals that separate weak runs from good ones, and since when. Use it
+        when seeds or settings that should behave alike do not. The result is a list of leads to
+        test, with the number that would separate by luck.
+        """
+        return round_floats(explain_runs.compare(weak, good))
 
     # ------------------------------------------------------------------ reporting
     @tool(WRITE)
