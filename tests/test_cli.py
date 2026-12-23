@@ -22,7 +22,14 @@ def test_status_without_lab_fails_cleanly(tmp_path: Path, capsys: pytest.Capture
     assert "hypotrek init" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("client,needle", [("claude", "claude mcp add"), ("codex", "[mcp_servers.hypotrek]")])
+@pytest.mark.parametrize(
+    "client,needle",
+    [
+        ("claude", "claude mcp add"),
+        ("codex", "[mcp_servers.hypotrek]"),
+        ("gemini", "agy mcp add hypotrek --"),
+    ],
+)
 def test_setup_prints_registration(client: str, needle: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["setup", client]) == 0
     assert needle in capsys.readouterr().out

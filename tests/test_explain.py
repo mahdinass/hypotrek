@@ -155,6 +155,11 @@ def test_a_bad_row_in_an_unsampled_batch_is_still_found(tmp_path: Path) -> None:
     assert causes(run) == ["bad_data_values"]
 
 
+def test_nothing_is_ruled_out_on_updates_that_were_never_finite(tmp_path: Path) -> None:
+    out = explain(make(tmp_path / "r", layer={"grad_norm": "nan", "update_ratio": "nan"}))
+    assert not {"steps_too_large", "steps_too_small"} & {f["id"] for f in out["ruled_out"]}
+
+
 def test_a_huge_first_loss_does_not_hide_steps_that_are_too_large(tmp_path: Path) -> None:
     # The loss falls by over 90%, but only from a height that the first updates caused.
     loss = [5.0] + [900 * 0.93**i + 1.3 for i in range(159)]

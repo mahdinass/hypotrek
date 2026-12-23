@@ -78,7 +78,7 @@ jobs:
       - name: Install CPU-only PyTorch
         run: uv pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: PyTorch tests
-        run: uv run --no-sync pytest -q tests/test_torch.py
+        run: uv run --no-sync pytest -q tests/test_torch.py tests/test_recorder.py
 
   docker-sandbox:
     needs: lint

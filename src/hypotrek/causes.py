@@ -236,6 +236,8 @@ def _steps_too_large(v: View) -> Judgement:
     sizes = [s for u, s in steps if u >= 3 and math.isfinite(s)]
     k = max(1, len(sizes) // 5)
     peak = max((median(sizes[i : i + k]) for i in range(0, len(sizes) - k + 1)), default=math.nan)
+    if not math.isfinite(largest):
+        return NOT_RECORDED, ["No update of a finite size was recorded."]
     finite = [x for x in v.train_loss if math.isfinite(x)]
     rose = bool(finite) and max(finite) > 3 * abs(v.smooth_ends(v.train_loss)[0])
     facts = [
@@ -256,7 +258,7 @@ def _steps_too_small(v: View) -> Judgement:
     size, falling = v.step_size("all"), v.still_falling()
     facts = [f"A typical update changed the weights by {fmt(100 * size)}% (about 0.1% to 1% is usual)."]
     if not math.isfinite(size):
-        return RULED_OUT, ["No trained layer had a measurable update; see frozen layers."]
+        return NOT_RECORDED, ["No update of a finite, measurable size was recorded."]
     slow = not v.train_drop() > 0.5 or falling > 0.1
     if size < 1e-4 and slow:
         return SUPPORTED, facts

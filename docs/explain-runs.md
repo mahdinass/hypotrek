@@ -1,0 +1,108 @@
+# Explain a training run
+
+After a disappointing run, the usual log (a loss and a score) often cannot say why it failed, and the
+only way to find out is to train again with more logging. HypoTrek records the signals that separate
+the common causes while the run trains, checks beforehand that nothing is missing, and gives a verdict
+that names a cause only when the recorded evidence supports it.
+
+It works on any PyTorch training script. The script does not have to run inside a HypoTrek lab.
+
+## 1. Add the recorder
+
+Install the branch or release that contains it, with PyTorch in the same environment as your script.
+
+```python
+from hypotrek.recorder import Recorder
+
+rec = Recorder(
+    "runs/gru-1",  # a new folder per run
+    config={"width": 64, "lr": 1e-3},
+    goal={"metric": "val_r2", "better": "higher", "target": 0.9, "baseline": 0.0},
+)
+rec.watch(model, optimizer)
+
+for step, (x, y) in enumerate(loader):
+    ...  # your loop, unchanged
+    rec.log(step, train_loss=loss.item())
+    if evaluated:
+        rec.log(step, val_loss=val_loss, val_r2=r2)
+
+rec.finish()
+```
+
+- `target` decides whether the run counts as having worked. `baseline` is the score of a trivial
+  predictor, such as always answering the mean. Both make the verdict much sharper.
+- Log `train_loss` and `val_loss` under those names.
+- With several models, call `watch` once for each, with a name.
+- If some layers are meant to stay fixed, set `config={"frozen_on_purpose": True}`.
+
+The recorder reads through hooks. It never writes to a weight or gradient and uses no random numbers,
+so the run follows the same path as without it. It samples every update at first and then ever more
+sparsely, and pauses sampling while that would take more than about 3% of the run's time.
+
+## 2. Check before the long run
+
+Do a trial of a few hundred updates, then:
+
+```bash
+hypotrek preflight runs/trial
+```
+
+It lists the causes that this run could not tell apart afterwards, and the lines to add. To check a
+script that uses its own logging, name what it records instead:
+`hypotrek preflight --recorded train_loss,val_loss`.
+
+## 3. Read the verdict
+
+```bash
+hypotrek explain runs/gru-1
+```
+
+| Verdict | Meaning |
+|---|---|
+| worked | The goal was met. Bugs found on the way are still listed as warnings. |
+| explained | The recorded signals support a cause. This is the best match, not proof. |
+| open | Several causes are still possible, or some could not be checked. |
+| unknown | Every cause in the table is ruled out. The reason lies outside what HypoTrek knows. |
+
+Each verdict gives the evidence, probable side effects, what was ruled out and the cheapest test that
+would confirm it. It is saved as `verdict.md` in the run's folder, with front matter that Obsidian
+reads.
+
+To see what separates weak runs from good ones, for example between seeds:
+
+```bash
+hypotrek explain runs/seed2 --good runs/seed0 runs/seed1
+```
+
+This gives leads, together with how many signals would separate by luck alone. With few runs that
+number is high.
+
+## Use it from Claude Code, Codex or Gemini
+
+Register the MCP server with `hypotrek setup claude`, `hypotrek setup codex` or
+`hypotrek setup gemini`, which print the exact command. The agent then has `training_preflight`,
+`training_explain` and `training_compare`.
+
+The Gemini commands follow Google's documentation for the Antigravity CLI and the Gemini CLI. They
+have not been tried with either tool yet.
+
+## What it looks for
+
+Seventeen causes: bad values in the data, gradients that are not cleared, frozen layers, softmax applied
+twice, input scale, a learning rate that is too high or too low, overflow, fading gradients, inactive
+units, evaluation data processed differently, evaluation in training mode, unrelated labels,
+overfitting, stopping too early, a model that is too simple, and the same output for every input. The
+rules are in [`src/hypotrek/causes.py`](../src/hypotrek/causes.py), each with the signals it needs.
+
+## What has been shown
+
+On 22 small runs with planted faults, on tasks that the rules had not been tuned on, it named the right
+cause in 13 of 14 cases, left one undecided and never named a wrong one. An earlier round failed its
+pass mark. The same author wrote the rules and planted the faults, and there is no comparison with a
+coding agent reading an ordinary log. See the
+[results](../benchmarks/explain_benchmark/results/README.md).
+
+Not tested: GPUs, mixed precision, several GPUs, and compiled models. TensorFlow, JAX and
+scikit-learn are not supported. Reinforcement learning can be recorded, but the causes in the table are
+about supervised training.

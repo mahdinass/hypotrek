@@ -177,6 +177,15 @@ def cmd_setup(args: argparse.Namespace) -> int:
         print("(each teammate needs `hypotrek` on their PATH, for example via `uv tool install`):\n")
         shared = {"mcpServers": {"hypotrek": {"command": "hypotrek", "args": ["serve"]}}}
         print(json.dumps(shared, indent=2))
+    elif args.client == "gemini":
+        print("Register HypoTrek with Google's Antigravity CLI (agy), which runs Gemini, by running:\n")
+        print("  " + " ".join(_quote(x) for x in ["agy", "mcp", "add", "hypotrek", "--", *cmd]))
+        print(
+            "\nOr add this to ~/.gemini/config/mcp_config.json (or .agents/mcp_config.json in a project):\n"
+        )
+        print(json.dumps({"mcpServers": {"hypotrek": {"command": cmd[0], "args": cmd[1:]}}}, indent=2))
+        print("\nWith the older Gemini CLI instead:\n")
+        print("  " + " ".join(_quote(x) for x in ["gemini", "mcp", "add", "hypotrek", *cmd]))
     else:
         print("Register HypoTrek with Codex by running:\n")
         print("  " + " ".join(_quote(x) for x in ["codex", "mcp", "add", "hypotrek", "--", *cmd]))
@@ -461,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
     e.set_defaults(func=cmd_a2a_serve)
 
     p = sub.add_parser("setup", help="Print the commands that register HypoTrek with an agent")
-    p.add_argument("client", choices=["claude", "codex"])
+    p.add_argument("client", choices=["claude", "codex", "gemini"])
     p.add_argument("--scope", choices=["local", "project", "user"], default="local")
     p.set_defaults(func=cmd_setup)
 

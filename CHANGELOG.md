@@ -6,8 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-No code changes. Documentation and repository presentation were revised after 0.3.0, when active
-feature development was paused:
+### Added
+
+- **Explain a training run** ([guide](docs/explain-runs.md)). A flight recorder for PyTorch
+  (`hypotrek.recorder.Recorder`), a check of what a run could not explain before it starts
+  (`hypotrek preflight`), and a verdict afterwards that names a cause only when the recorded signals
+  support it (`hypotrek explain`). Agents get the same through `training_preflight`,
+  `training_explain` and `training_compare`.
+- `hypotrek setup gemini` prints the setup for Google's Antigravity CLI and the Gemini CLI.
+- A benchmark of the explanations with two rounds. The first missed its pass mark and is kept.
 
 ### Documentation
 

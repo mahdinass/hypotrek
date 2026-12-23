@@ -1,0 +1,22 @@
+{"run": "case01", "task": "battery", "planted": "steps_too_large", "score": -0.053, "missed_goal": true, "verdict": "explained", "named": ["steps_too_large"], "possible": []}
+{"run": "case02", "task": "battery", "planted": "bad_data_values", "score": NaN, "missed_goal": true, "verdict": "explained", "named": ["bad_data_values"], "possible": []}
+{"run": "case03", "task": "battery", "planted": "stopped_early", "score": 0.647, "missed_goal": true, "verdict": "open", "named": [], "possible": ["too_simple"]}
+{"run": "case04", "task": "battery", "planted": "eval_input_differs", "score": -1.399, "missed_goal": true, "verdict": "explained", "named": ["eval_input_differs"], "possible": ["stopped_early"]}
+{"run": "case05", "task": "surfaces", "planted": "overfitting", "score": 0.8, "missed_goal": true, "verdict": "explained", "named": ["overfitting"], "possible": []}
+{"run": "case06", "task": "surfaces", "planted": "labels_unrelated", "score": 0.17, "missed_goal": true, "verdict": "explained", "named": ["labels_unrelated"], "possible": []}
+{"run": "case07", "task": "surfaces", "planted": "leftover_gradients", "score": 0.192, "missed_goal": true, "verdict": "explained", "named": ["leftover_gradients"], "possible": []}
+{"run": "case08", "task": "surfaces", "planted": "frozen_layers", "score": 0.866, "missed_goal": true, "verdict": "explained", "named": ["frozen_layers"], "possible": []}
+{"run": "case09", "task": "surfaces", "planted": "softmax_twice", "score": 0.869, "missed_goal": true, "verdict": "explained", "named": ["softmax_twice"], "possible": []}
+{"run": "case10", "task": "surfaces", "planted": "steps_too_small", "score": 0.252, "missed_goal": true, "verdict": "explained", "named": ["steps_too_small"], "possible": []}
+{"run": "case11", "task": "discs", "planted": "eval_in_training_mode", "score": 0.746, "missed_goal": true, "verdict": "explained", "named": ["eval_in_training_mode"], "possible": ["too_simple"]}
+{"run": "case12", "task": "discs", "planted": "vanishing_gradients", "score": 0.65, "missed_goal": true, "verdict": "explained", "named": ["vanishing_gradients"], "possible": []}
+{"run": "case13", "task": "discs", "planted": "inactive_units", "score": -0.0, "missed_goal": true, "verdict": "explained", "named": ["inactive_units"], "possible": []}
+{"run": "case14", "task": "discs", "planted": "input_scale", "score": -143.521, "missed_goal": true, "verdict": "explained", "named": ["input_scale"], "possible": []}
+{"run": "case15", "task": "battery", "planted": null, "score": -0.0, "missed_goal": true, "verdict": "open", "named": [], "possible": ["inactive_units", "labels_unrelated"]}
+{"run": "case16", "task": "battery", "planted": null, "score": 0.01, "missed_goal": true, "verdict": "open", "named": [], "possible": ["labels_unrelated"]}
+{"run": "case17", "task": "surfaces", "planted": null, "score": 0.186, "missed_goal": true, "verdict": "open", "named": [], "possible": ["steps_too_large", "inactive_units", "labels_unrelated", "same_output"]}
+{"run": "case18", "task": "surfaces", "planted": null, "score": 0.568, "missed_goal": true, "verdict": "open", "named": [], "possible": ["stopped_early"]}
+{"run": "case19", "task": "battery", "planted": "healthy", "score": 0.725, "missed_goal": false, "verdict": "worked", "named": [], "possible": []}
+{"run": "case20", "task": "surfaces", "planted": "healthy", "score": 1.0, "missed_goal": false, "verdict": "worked", "named": [], "possible": []}
+{"run": "case21", "task": "discs", "planted": "healthy", "score": 0.795, "missed_goal": false, "verdict": "worked", "named": [], "possible": []}
+{"run": "case22", "task": "battery", "planted": "healthy", "score": 0.743, "missed_goal": false, "verdict": "worked", "named": [], "possible": []}

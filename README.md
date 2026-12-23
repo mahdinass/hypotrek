@@ -242,6 +242,24 @@ took it.
 one governed study through a coordinator. They are documented separately in
 [docs/collaboration.md](docs/collaboration.md), together with their measured cost.
 
+## Explain a training run (unreleased)
+
+Record the signals that explain a PyTorch run while it trains, so that a failure does not need a
+second run to understand:
+
+```python
+from hypotrek.recorder import Recorder
+
+rec = Recorder("runs/gru-1", goal={"metric": "val_r2", "better": "higher", "target": 0.9, "baseline": 0.0})
+rec.watch(model, optimizer)                 # once, before the training loop
+rec.log(step, train_loss=loss.item())       # inside it, with numbers you already have
+rec.finish()
+```
+
+`hypotrek explain runs/gru-1` then says which causes the evidence supports, which it rules out and
+which it cannot tell apart, with the cheapest test to confirm. See the
+[guide](docs/explain-runs.md), including what it has and has not been shown to do.
+
 ## Data and models
 
 - **Data:** CSV, TSV or Parquet files; scikit-learn datasets (`sklearn:wine`); OpenML
@@ -276,7 +294,8 @@ one governed study through a coordinator. They are documented separately in
 | [Scientific integrity](docs/scientific-integrity.md) | guarantees, threat model and limits |
 | [Validation](docs/validation.md) | every benchmark and check, with what has not been shown |
 | [Collaborative studies](docs/collaboration.md) | several agents on one study over A2A |
-| [Tool reference](docs/tools.md) | all 35 MCP tools |
+| [Explain a training run](docs/explain-runs.md) | the flight recorder, the pre-run check and the verdict |
+| [Tool reference](docs/tools.md) | all MCP tools |
 | [Claude Code](docs/integrations/claude-code.md) · [Codex](docs/integrations/codex.md) | integration guides |
 | [Extending HypoTrek](docs/extending.md) | new data sources, models and analyses; future directions |
 | [v0.3 design record](docs/design/v0.3-design.md) | why collaboration and governance look the way they do |
