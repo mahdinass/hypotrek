@@ -120,6 +120,7 @@ def check_plan(plan: dict[str, Any]) -> dict[str, Any]:
         if "run" in r:
             need(all(text(r.get(k)) for k in SIDE_RUN), f"Reason {i}: a side run has: {SIDE_RUN}.")
             need(r["run"] not in taken, f"Reason {i}: the side run {r['run']!r} is already used.")
+            need(text(r.get("earlier", "-")), f"Reason {i}: 'earlier' is a text, what earlier maps say.")
             taken.add(r["run"])
     ran = {r["run"] for r in reasons if "run" in r and "of" not in r}  # type: ignore[union-attr]
     for i, r in enumerate(reasons, 1):  # type: ignore[arg-type]
@@ -307,7 +308,8 @@ def _alone(arm: dict[Any, float], base: dict[Any, float], plan: dict[str, Any]) 
     if len(gain) < 3:
         return None
     effect = HELPS if _clear(gain, T975) else HURTS if _clear([-x for x in gain], T975) else "no clear effect"
-    return {"effect": effect, "by": number(abs(statistics.fmean(gain)))}
+    mean = statistics.fmean(gain)
+    return {"effect": effect, "by": number(abs(mean)), "gain": number(mean)}
 
 
 def _how(
@@ -447,6 +449,8 @@ def before(plan: dict[str, Any]) -> str:
     lines = [f"# {plan['question']}", ""]
     for r in plan["reasons"]:
         lines.append(f"- **{r['title']}**")
+        if r.get("earlier"):
+            lines.append(f"  - From earlier maps: {r['earlier']}")
         if "log" in r:
             lines.append(
                 f"  - Log `{r['log']}`." + (f" If true, it is {r['expect']}." if "expect" in r else "")

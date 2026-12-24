@@ -116,6 +116,24 @@ settles them: they try milder values, or never run today's version without the c
 the rounds that count: the command now prints the reasons to put into the map, the skill says to settle them first
 with the noted value, and a setting that was never noted no longer counts as changed. The rule stays. There is no second repair.
 
+## Idea 5: maps that learn, and an adviser (`--suite advice`)
+
+Asked for by the owner on 2026-12-24, while the others were being tested: each new map should learn from the maps before it, and
+an adviser should read all earlier runs and logs, see small relations between changes and the goal, and propose what
+to try next. **Without Claude** (80 made-up projects, 3,520 training runs, rule written beforehand): with the notes of 12
+earlier projects, the first proposal of a relation learned from settings and logs gave +0.032, "what worked best on
+average" +0.008 (t = 5.5) and a simple textbook rule -0.003 (t = 2.5). The best possible change gave 0.086. Passed, so it was built.
+
+**The test with Claude.** One session gets the notes, a table and the logs of 24 earlier projects, and only the settings and
+the base log of 20 new ones. It ranks three of ten changes for each. Nothing is trained in the session. The truth is
+what each change gave with 4 seeds. Both arms have the same files, and both may analyse them as they like. Written
+2026-12-24, before any session.
+
+- Round 0 (the 80 projects above) is the pilot. Rounds 1 to 4 use 80 fresh projects, each new exactly once: 8 sessions.
+- **Added if**, over the 80 fresh projects, the change that after puts first gives more than the one that before puts
+  first, by at least 0.005 on average and by more than 2 standard errors (`suite_advice.py sessions.jsonl` computes it).
+- One repair is allowed after the pilot, as for the others.
+
 ## Known limits
 
 - The author of the plugin wrote the tasks, on small networks and generated data, and chose cases with a clear answer.

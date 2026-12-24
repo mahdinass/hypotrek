@@ -74,7 +74,7 @@ const draw = () => {
   $('say').textContent = state === 2 ? R.conclusion : state ? `${can} of ${all} reasons can be concluded or ruled out.` : `0 of ${all} reasons can be concluded. They stay hypotheses.`;
   $('reasons').innerHTML = P.reasons.map((r, i) => {
     const [look, head, text] = last(r, i);
-    return `<div class="reason"><div><small>${r.of ? `How ${esc(r.of)} works` : 'Reason'}</small><h3>${esc(r.title)}</h3></div>` +
+    return `<div class="reason"><div><small>${r.of ? `How ${esc(r.of)} works` : 'Reason'}</small><h3>${esc(r.title)}</h3>${state && r.earlier ? `<p>From earlier maps: ${esc(r.earlier)}</p>` : ''}</div>` +
       (state && r.log ? `<div><small>Log</small><code>${esc(r.log)}</code>${r.expect ? `<p>Should be ${esc(r.expect)}</p>` : ''}</div>` : `<div class="no"><small>Log</small>${state ? 'No number planned' : 'Not measured'}</div>`) +
       (state && r.run ? `<div><small>Run next to it</small><code>${esc(r.run)}</code><p>${esc(r.change)}</p></div>` : '<div class="no"><small>Run next to it</small>Nothing</div>') +
       `<div class="${look}"><small>Verdict</small><h3>${esc(head)}</h3><p>${esc(text)}</p></div></div>`;
