@@ -30,12 +30,35 @@ the logged numbers, or folders that were recorded with `config={"run": "wide", "
 | ruled out as the main reason | Its number moved, but the change alone brought back at most a third |
 | carries the difference, not shown how | The change alone was enough, but its number did not clearly move, or none was logged |
 | only a hint | No side run |
+| carries the difference | The change alone was enough, and another reason in the map says how it works |
+| this is mainly how it works | A run with only the simpler effect brought back at least two thirds of what the change gives |
+| not mainly how it works | That run brought back at most a third |
 | not settled | Anything else, such as too few seeds or a share in between |
 
 If the difference itself is no larger than luck would give with these seeds, no reason is judged. In a
 simulation with four seeds, a reason that carried nothing was called supported in at most 1% of cases, and a
 reason that carried everything was never ruled out. One that carried half was called one or the other in up to
 about 30%, so read those two verdicts as "most of it" and "little of it".
+
+### How does the change work?
+
+Knowing *which* change matters leads to the next question: does it do something special, or only something simpler that
+you could have had more cheaply? A higher learning rate may just get further in the same number of updates. Residual
+connections may just make a deep network act like a shallow one. A reason can test that:
+
+```json
+{"title": "The higher learning rate only gets further in the same number of updates",
+ "of": "higher_lr", "run": "longer", "change": "The old recipe with four times the updates", "log": "train_loss"}
+```
+
+`of` names the version whose gain is explained. The side run is the base version with only the simpler thing. If that
+cannot be done alone, set `"hold": true` and run the changed version with the simpler thing undone. `log` proves that
+the side run moved that number as far as the change does. If it did not, the verdict is *not settled*.
+
+In [12 sessions](../benchmarks/next_four/PROTOCOL.md) with rules set beforehand, Claude Code could say afterwards how the change worked in
+4 of 6 cases with this step and in 0 of 6 without it, and was never wrong. It cost 13% more training runs and 34% more
+output tokens. In the third kind of case it tested other simple explanations than the one it was asked about later:
+a map only answers the questions that are in it.
 
 ## Explain a single training run
 

@@ -242,7 +242,6 @@ def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
         "question": plan["question"],
         "setup": plan.get("setup", ""),
         "difference_is_real": real,
-        "new_is_better": real and (sign > 0) == (plan["better"] == "higher"),
         "difference": _difference(plan, sign, statistics.fmean(gap)) if real else "",
         "scores": {
             n: {str(s): number(x) for s, x in v.items()} for n in runs_needed(plan) if (v := score.get(n))
@@ -403,9 +402,11 @@ def _conclusion(out: dict[str, Any]) -> str:
         if r["status"] in (HOW, NOT_HOW)
     )
     out = {**out, "reasons": [r for r in out["reasons"] if "of" not in r]}
-    how += _rescue(out)
     if not out["difference_is_real"]:
-        return "The versions do not differ by more than luck would give with these seeds." + how
+        return (
+            "Nothing to explain yet: the difference is not larger than luck would give with these seeds."
+            + how
+        )
     by = {
         s: [r["title"] for r in out["reasons"] if r["status"] == s]
         for s in (SUPPORTED, CARRIES, UNCLEAR, RULED_OUT)
@@ -426,21 +427,6 @@ def _conclusion(out: dict[str, Any]) -> str:
     return (
         text + how + (f" Ruled out as the main reason: {'; '.join(by[RULED_OUT])}." if by[RULED_OUT] else "")
     )
-
-
-def _rescue(out: dict[str, Any]) -> str:
-    """A version that is no better can hold a change that is: say so, or a good idea is thrown away with it."""
-    by = {e: [r for r in out["reasons"] if r.get("alone", {}).get("effect") == e] for e in (HELPS, HURTS)}
-    if out["new_is_better"] and not by[HURTS]:
-        return ""
-    text = ""
-    for effect, found in by.items():
-        if found:
-            text += f" {effect.capitalize()} when made alone: "
-            text += ", ".join(f"{r['run']} (by {fmt(r['alone']['by'])})" for r in found) + "."
-    if by[HELPS]:
-        text += " Try a version with only what helps, on new seeds, before dropping it."
-    return text
 
 
 # ---------------------------------------------------------------------------------------------- output
@@ -470,13 +456,7 @@ def before(plan: dict[str, Any]) -> str:
 def after(result: dict[str, Any]) -> str:
     lines = [f"# {result['question']}", "", result["conclusion"], ""]
     for r in result["reasons"]:
-        alone = r.get("alone")
-        does = (
-            f" This side run {alone['effect']} compared with the base version, by {fmt(alone['by'])}."
-            if alone and alone["effect"] in (HELPS, HURTS)
-            else ""
-        )
-        lines.append(f"- **{r['title']}**: {r['status']}. {r['because']}{does}")
+        lines.append(f"- **{r['title']}**: {r['status']}. {r['because']}")
     lines += ["", "| Run | " + "Mean score | Every seed |", "|---|---|---|"]
     for name, s in result["scores"].items():
         lines.append(f"| {name} | {fmt(statistics.fmean(s.values()))} | {', '.join(map(fmt, s.values()))} |")

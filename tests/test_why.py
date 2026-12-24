@@ -74,7 +74,7 @@ def test_half_of_the_difference_settles_nothing(tmp_path):
 def test_no_real_difference_means_nothing_to_explain(tmp_path):
     result = conclude(plan(), runs(tmp_path, new=0.7, noise=0.05))
     assert set(statuses(result).values()) == {NOT_SETTLED}
-    assert "do not differ" in result["conclusion"]
+    assert "Nothing to explain yet" in result["conclusion"]
 
 
 def test_a_bad_result_can_be_explained_against_the_score_hoped_for(tmp_path):
@@ -262,7 +262,7 @@ def test_a_plan_for_how_that_could_not_work_is_refused(bad):
 
 
 @pytest.mark.parametrize(("new", "real"), [(0.7, False), (0.65, True)])
-def test_a_good_change_in_a_version_that_is_no_better_is_found(tmp_path, new, real):
+def test_what_every_change_does_alone_is_kept_for_the_notes(tmp_path, new, real):
     reasons = [{"title": n, "run": n, "change": n} for n in ("good", "bad", "idle")]
     wobble = {"old": 0, "new": 0.004, "good": 0, "bad": 0, "idle": 0.004}  # what luck adds or takes, by seed
     rows = ["run,seed,acc"]
@@ -272,7 +272,6 @@ def test_a_good_change_in_a_version_that_is_no_better_is_found(tmp_path, new, re
     result = conclude(plan(reasons=reasons), [tmp_path / "r.csv"])
     assert result["difference_is_real"] == real
     assert [r["alone"]["effect"] for r in result["reasons"]] == ["helps", "hurts", "no clear effect"]
-    assert "Helps when made alone: good (by 0.1). Hurts when made alone: bad (by 0.1)" in result["conclusion"]
 
 
 def test_a_wrong_guess_about_the_direction_does_not_stop_the_conclusion(tmp_path):

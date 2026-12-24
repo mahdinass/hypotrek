@@ -114,11 +114,6 @@ Put the conclusion in your report, also when nobody asked for it.
 Then save it for the next session: `python -m hypotrek.brain save why.json results.csv --setup setup.json`, where the
 setup describes the base version of this plan.
 
-**No better, or worse?** That is a reason to look at the side runs, not to stop there: a good change is often hidden by
-a bad one. The verdict lists what helps and what hurts when made alone. Say in the report which changes are worth
-keeping, and if runs are left, try a version with only those, on seeds that were not used before. Two changes that help
-alone need not help together.
-
 ## 2. Before a single run: add the recorder
 
 ```python
