@@ -12,21 +12,6 @@ cannot be recovered afterwards. So plan first, train second, and change the mode
   and step 2 is optional.
 - **A single model?** Start at step 2.
 
-## 0. First: what does this project already know?
-
-If there is a `brain/` folder, read what was concluded before planning anything. A conclusion holds for the setup it was
-tested in, so describe today's in `setup.json`, one flat object with the settings of the base version, the number of
-training rows, the data source and the kind of model, using the names in the notes, and run:
-
-```bash
-python -m hypotrek.brain check --setup setup.json
-```
-
-- **holds here**: use it, and do not spend runs on it again.
-- **check again**: something changed since. It is a guess now, also when it says that something does *not* work. If you
-  want to build on it or leave something out because of it, test it first in today's setup, with and without the change.
-  Settings that are in today's version only because of such a conclusion need the same test.
-
 ## 1. Before a comparison: plan how you will know why
 
 Running the old version and the new one shows *which* is better, never *why*, however many seeds. To conclude why,
@@ -95,9 +80,6 @@ Report its words as they are: *supported*, *carries the difference, not shown ho
 *this is mainly how it works*, *not mainly how it works*, *not settled* or *only a hint*. Never turn a hint into a reason, change the plan after seeing a result, or leave out a
 run. If nothing is supported, it may take several changes together, or a reason that the map does not name: say so.
 Put the conclusion in your report, also when nobody asked for it.
-
-Then save it for the next session: `python -m hypotrek.brain save why.json results.csv --setup setup.json`, where the
-setup describes the base version of this plan.
 
 **No better, or worse?** That is a reason to look at the side runs, not to stop there: a good change is often hidden by
 a bad one. The verdict lists what helps and what hurts when made alone. Say in the report which changes are worth
