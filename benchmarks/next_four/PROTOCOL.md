@@ -127,6 +127,10 @@ to try next. **Without Claude** (80 made-up projects, 3,520 training runs, rule 
 earlier projects, the first proposal of a relation learned from settings and logs gave +0.032, "what worked best on
 average" +0.008 (t = 5.5) and a simple textbook rule -0.003 (t = 2.5). The best possible change gave 0.086. Passed, so it was built.
 
+A second test without Claude started with an empty brain and met the 80 projects one after another, in 200 orders, with
+three changes to try in each. What the adviser's best try gave rose from 0.045 in the first 20 projects to 0.054 in the last
+40. Choosing by average stayed at 0.040 to 0.042, and chance at 0.043. (A first run with 12 orders was too uneven to read.)
+
 **The test with Claude.** One session gets the notes, a table and the logs of 24 earlier projects, and only the settings and
 the base log of 20 new ones. It ranks three of ten changes for each. Nothing is trained in the session. The truth is
 what each change gave with 4 seeds. Both arms have the same files, and both may analyse them as they like. Written
