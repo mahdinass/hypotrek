@@ -2,7 +2,8 @@
 
 After the [full test](../why_benchmark/results/full-test.md) five additions to the reason map were built. Each was compared with
 the plugin without it, in new Claude Code sessions (Claude Sonnet 5.5), and added only if it met a rule that was
-written down first. All rules, trial rounds, repairs and results are in [PROTOCOL.md](PROTOCOL.md).
+written down first. All rules, trial rounds, repairs and results are in [PROTOCOL.md](PROTOCOL.md). Every session is in
+[results](results/README.md), one line each.
 
 | Addition | Asked | Without | With | Decision |
 |---|---|---|---|---|
