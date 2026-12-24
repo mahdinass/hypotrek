@@ -22,7 +22,8 @@ then the plan can show which change matters, but not how. ``"setup"`` may say wh
 
 A reason can also say *how* one change works. ``of`` names the version whose gain it explains, and its side run is one
 of two kinds: the base version with only that effect, or, with ``"hold": true``, the changed version with that
-effect taken away. ``log`` then also checks the side run itself: it must bring the number to where it belongs.
+effect taken away. ``log`` then checks the side run itself: it must bring the number to where it belongs. ``expect``
+may be left out here, and a wrong guess in it does not stop the conclusion.
 
     {"title": "Cosine only helps because its steps are smaller on average", "of": "cosine",
      "run": "small_steps", "change": "Constant steps of the same average size", "log": "mean_lr", "expect": "lower"}
@@ -111,7 +112,10 @@ def check_plan(plan: dict[str, Any]) -> dict[str, Any]:
         )
         if "log" in r:
             need(text(r["log"]), f"Reason {i}: 'log' is the name of a number.")
-            need(r.get("expect") in ("higher", "lower"), f"Reason {i}: 'expect' must be higher or lower.")
+            need(
+                r.get("expect") in ("higher", "lower") or ("of" in r and "expect" not in r),
+                f"Reason {i}: 'expect' must be higher or lower.",
+            )
         if "run" in r:
             need(all(text(r.get(k)) for k in SIDE_RUN), f"Reason {i}: a side run has: {SIDE_RUN}.")
             need(r["run"] not in taken, f"Reason {i}: the side run {r['run']!r} is already used.")
@@ -178,7 +182,12 @@ def _read(paths: list[str | Path]) -> list[Run]:
     from hypotrek.explain import load
 
     out: list[Run] = []
-    for path in map(Path, paths):
+    folders = [Path(p) for p in paths]
+    for path in folders:  # a folder with recorded runs in it stands for all of them
+        inside = [] if path.suffix or (path / "run.json").exists() else sorted(path.glob("*/run.json"))
+        folders += [p.parent for p in inside]
+        if inside:
+            continue
         if path.suffix.lower() in (".csv", ".jsonl"):
             out += _table(path)
         else:
@@ -328,9 +337,12 @@ def _how(
         "side": number(level["run"]),
     }
     seen = f"{r['log']}: {fmt(level['base'])} before, {fmt(level['of'])} with {r['of']}, {fmt(level['run'])} in {r['run']}"
-    way = 1 if r["expect"] == "higher" else -1
-    if not _clear([way * (numbers["of"][s] - numbers["base"][s]) for s in logged]):
-        return open_(f"{r['of']} did not change the number as expected ({seen}).", **out)
+    moves = [numbers["of"][s] - numbers["base"][s] for s in logged]
+    up = statistics.fmean(moves) >= 0
+    if not _clear([x if up else -x for x in moves], T975):
+        return open_(f"{r['of']} did not clearly change the number ({seen}).", **out)
+    if r.get("expect") not in (None, "higher" if up else "lower"):
+        seen += f"; it was expected to be {r['expect']}"
     aim = level["base"] if r.get("hold") else level["of"]
     if abs(level["run"] - aim) > LITTLE * abs(level["of"] - level["base"]):
         return open_(f"The side run did not bring the number to where it should be ({seen}).", **out)
@@ -428,7 +440,9 @@ def before(plan: dict[str, Any]) -> str:
     for r in plan["reasons"]:
         lines.append(f"- **{r['title']}**")
         if "log" in r:
-            lines.append(f"  - Log `{r['log']}`. If true, it is {r['expect']}.")
+            lines.append(
+                f"  - Log `{r['log']}`." + (f" If true, it is {r['expect']}." if "expect" in r else "")
+            )
         if "of" in r:
             part = "without this effect" if r.get("hold") else "with only this effect"
             lines.append(f"  - Shows how `{r['of']}` works: compares it with a run {part}.")

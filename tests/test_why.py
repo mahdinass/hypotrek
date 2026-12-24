@@ -262,3 +262,15 @@ def test_a_good_change_in_a_version_that_is_no_better_is_found(tmp_path, new, re
     assert result["difference_is_real"] == real
     assert [r["alone"]["effect"] for r in result["reasons"]] == ["helps", "hurts", "no clear effect"]
     assert "Helps when made alone: good (by 0.1). Hurts when made alone: bad (by 0.1)" in result["conclusion"]
+
+
+def test_a_wrong_guess_about_the_direction_does_not_stop_the_conclusion(tmp_path):
+    runs = {"old": (0.7, 1.0), "new": (0.9, 0.5), "small": (0.89, 0.5)}
+    result = conclude(how(expect="higher"), [table(tmp_path, runs)])
+    assert statuses(result) == {"Smaller steps": HOW}
+    assert "it was expected to be higher" in result["reasons"][0]["because"]
+
+
+def test_a_folder_of_recorded_runs_is_enough(tmp_path):
+    runs(tmp_path)
+    assert statuses(conclude(plan(), [tmp_path])) == {"A": SUPPORTED, "B": RULED_OUT, "C": HINT}

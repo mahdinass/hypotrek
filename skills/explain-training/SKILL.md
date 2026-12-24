@@ -73,8 +73,12 @@ simpler thing someone would say it "just" does, and test the 2 or 3 likeliest, e
 - The side run is the base version with only the simpler thing. If that cannot be done alone, use `"hold": true` and
   run the changed version with the simpler thing undone.
 - `log` is required: it proves that the side run moved that number as far as the change does.
-- With several changes, keep some runs back, and add these reasons when you know which change matters, before
-  running them. Adding a question is fine; changing one after its result is not.
+- `log` is a number that is already in the results, such as the depth, the average step size, the rows seen or the
+  final training loss, or one that you add. `expect` may be left out here.
+- With several changes, do it in two rounds. Keep a quarter of the runs back. When the first verdict shows which change
+  matters, add one or two of these reasons to the plan, run them on the same seeds, and read the verdict again. Do not
+  hand in a report that says *which* change matters while you still have runs to find out *how*. Adding a question is
+  fine; changing one after its result is not.
 
 `python -m hypotrek.why why.json` checks the plan, counts the runs and draws the map. If they are too many, make them
 shorter, or drop the side runs that matter least and tell the user what can then not be concluded. Do not go
