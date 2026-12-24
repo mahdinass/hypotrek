@@ -38,7 +38,9 @@ rec.finish()
 
 The recorder reads through hooks. It never writes to a weight or gradient and uses no random numbers,
 so the run follows the same path as without it. It samples every update at first and then ever more
-sparsely, and pauses sampling while that would take more than about 3% of the run's time.
+sparsely, and pauses sampling while that would take more than about 3% of the run's time. Measured on a
+CPU, training was 1% to 2% slower for a recurrent and a convolutional network (11 and 23 ms per update),
+and 4% to 6% slower for a very small network (1.3 ms per update).
 
 ## 2. Check before the long run
 
@@ -102,6 +104,10 @@ cause in 13 of 14 cases, left one undecided and never named a wrong one. An earl
 pass mark. The same author wrote the rules and planted the faults, and there is no comparison with a
 coding agent reading an ordinary log. See the
 [results](../benchmarks/explain_benchmark/results/README.md).
+
+It has not yet explained a real failure. A weak reinforcement learning seed was rerun with extra
+measurements, but it did not turn out weak the second time, so the test said nothing about the original.
+That is a reason to record from the first run.
 
 Not tested: GPUs, mixed precision, several GPUs, and compiled models. TensorFlow, JAX and
 scikit-learn are not supported. Reinforcement learning can be recorded, but the causes in the table are

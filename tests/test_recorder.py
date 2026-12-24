@@ -283,3 +283,20 @@ def test_recurrent_layers_are_recorded(tmp_path: Path) -> None:
     rows = [json.loads(line) for line in (tmp_path / "r" / "signals.jsonl").read_text().splitlines()]
     gru = rows[-1]["layers"][0]
     assert gru["name"] == "gru" and gru["grad_norm"] > 0 and gru["update_ratio"] > 0 and gru["in_units"] == 3
+
+
+def test_half_precision_batches_are_not_called_bad(tmp_path: Path) -> None:
+    """The check adds up a whole batch, and a half-precision sum overflows above 65,504."""
+    model = torch.nn.Linear(64, 1, dtype=torch.bfloat16)
+    optimizer = torch.optim.SGD(model.parameters(), lr=1e-6)
+    x = torch.full((2048, 64), 3.0, dtype=torch.float16)
+    head = model.forward
+    model.forward = lambda x: head(x.bfloat16())
+    with Recorder(tmp_path / "r") as rec:
+        rec.watch(model, optimizer)
+        for _ in range(3):
+            optimizer.zero_grad()
+            model(x).float().mean().backward()
+            optimizer.step()
+    rows = [json.loads(line) for line in (tmp_path / "r" / "signals.jsonl").read_text().splitlines()]
+    assert not any(r["bad_input_so_far"] for r in rows)

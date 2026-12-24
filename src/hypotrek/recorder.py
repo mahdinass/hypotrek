@@ -90,7 +90,7 @@ class _Watched:
         self.before: dict[str, Any] = {}
         self.row: dict[str, Any] | None = None
         self.next_eval = 0
-        self.bad_input: Any = None
+        self.input_sum: Any = None
 
 
 class Recorder:
@@ -116,6 +116,7 @@ class Recorder:
         self._watched: list[_Watched] = []
         self._started = time.perf_counter()
         self._spent = 0.0
+        self._flushed = 0.0
         self._best: float | None = None
         self._goal = goal or {}
         self._closed = False
@@ -180,7 +181,10 @@ class Recorder:
         ``train_acc``, ``val_acc``, and whatever ``goal["metric"]`` names."""
         row = {"step": int(step), **{k: _clean(v) for k, v in metrics.items()}}
         self._metrics.write(json.dumps(row) + "\n")
-        self._metrics.flush()
+        now = time.perf_counter()
+        if now - self._flushed > 1:  # a killed run loses at most the last second
+            self._metrics.flush()
+            self._flushed = now
         key = self._goal.get("metric")
         value = row.get(key) if key else None
         if self.snapshots and isinstance(value, int | float) and not isinstance(value, bool):
@@ -272,10 +276,10 @@ class Recorder:
         return hook
 
     def _before_step(self, w: _Watched) -> None:
-        import torch
-
         if w.updates < w.next_sample or not w.handles:
             return
+        import torch
+
         t = time.perf_counter()
         with torch.no_grad():
             carried = self._carried_grad(w)
@@ -292,7 +296,7 @@ class Recorder:
             "seconds": round(t - self._started, 3),
             "training_mode": w.train_mode,
             "carried_grad": carried,
-            "bad_input_so_far": None if w.bad_input is None else bool(w.bad_input),
+            "bad_input_so_far": None if w.input_sum is None else not math.isfinite(float(w.input_sum)),
             "input": w.train_input,
             "output": w.output,
             "layers": [{"name": n, "grad_norm": grads[n], **w.seen.get(n, {})} for n in self._order(w)],
@@ -300,10 +304,12 @@ class Recorder:
         self._spent += time.perf_counter() - t
 
     def _after_step(self, w: _Watched) -> None:
+        w.updates += 1
+        if w.row is None and w.updates < w.next_sample:
+            return  # most updates end here
         import torch
 
         t = time.perf_counter()
-        w.updates += 1
         if w.row is not None:
             with torch.no_grad():
                 weights = {n: _weight(layer) for n, layer in w.layers}
@@ -408,10 +414,12 @@ class Recorder:
             return
         if torch.is_grad_enabled():
             if args[0].is_floating_point():
-                # Every batch counts here: one bad row is enough. The flag stays on the device and is
-                # only read at sampled updates, so this never makes a GPU wait.
-                bad = ~torch.isfinite(args[0].detach().sum())
-                w.bad_input = bad if w.bad_input is None else w.bad_input | bad
+                # Every batch counts here: one bad row is enough. A running sum keeps NaN and infinity
+                # once it has met them. It stays on the device and is only read at sampled updates, so
+                # this never makes a GPU wait. Half precision would overflow in the sum.
+                x = args[0].detach()
+                total = x.sum(dtype=torch.float32) if x.dtype.itemsize < 4 else x.sum()
+                w.input_sum = total if w.input_sum is None else w.input_sum.add_(total)
             if w.handles:
                 t = time.perf_counter()
                 w.train_input = self._table_stats(args[0]) or w.train_input

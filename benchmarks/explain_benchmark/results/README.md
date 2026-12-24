@@ -21,7 +21,9 @@ first logged losses had already exploded. `run02`: overfitting was named next to
 overflow. `run06` (undecided): fading gradients were missed because the last layers still learned.
 
 **After round 2**, one more rule was corrected: learning-rate causes are no longer "ruled out" when no
-finite update was recorded. Judging the round 2 recordings again gave the same verdicts.
+finite update was recorded. In the recorder, a false alarm about bad data with half-precision inputs was
+fixed, and it was made faster. Recording all 22 runs again with the final version gave the same scores
+and verdicts.
 
 **Not shown.** Real failures are often subtler and have several causes at once. The planted faults come
 from the author of the rules. No comparison with a coding agent reading the ordinary log was made, so
