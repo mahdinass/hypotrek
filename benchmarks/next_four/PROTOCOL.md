@@ -119,6 +119,11 @@ settles them: they try milder values, or never run today's version without the c
 the rounds that count: the command now prints the reasons to put into the map, the skill says to settle them first
 with the noted value, and a setting that was never noted no longer counts as changed. The rule stays. There is no second repair.
 
+**Result** (rounds 1 and 2, 12 sessions, 2026-12-24; before=2d03e32, after=dbc486e): before concluded 9 of 14, after 14 of 14, none wrong.
+On new seeds the recipes of after scored 0.806 on average, those of before 0.796 (today's recipes 0.699). Runs 143 against 144,
+tokens 42,764 against 40,364 (6% more). **Passed.** All five answers that before left open were about a noted change that it had
+not tested in today's setup. In b3, where the notes still held, after tested them again all the same, so it saved no runs.
+
 ## Idea 5: maps that learn, and an adviser (`--suite advice`)
 
 Asked for by the owner on 2026-12-24, while the others were being tested: each new map should learn from the maps before it, and
