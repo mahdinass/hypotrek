@@ -5,7 +5,6 @@ being true, and notes that do not say so mislead. So every note keeps its setup,
 
     python -m hypotrek.brain save why.json results.csv --setup setup.json    # after the runs of a reason map
     python -m hypotrek.brain check --setup setup.json                        # before planning anything new
-    python -m hypotrek.brain next --setup setup.json --log base.csv --metric val_acc    # what to try, from all notes
 
 ``setup.json`` is one flat object with everything that could matter for the base version: its settings, the size and
 the source of the data, the kind of model. The notes are Markdown files in ``brain/`` (a folder Obsidian can open).
@@ -42,20 +41,6 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "note"
 
 
-def base_log(runs: list[str | Path], name: str | None, seeds: list[Any] | None = None) -> dict[str, Any]:
-    """What the base version logged, over its seeds. Without a name, the results may hold only one version."""
-    from hypotrek.adviser import shape
-    from hypotrek.why import _read
-
-    found = _read(runs)
-    versions = {n for _, n, _, _ in found}
-    if name is None and len(versions) > 1:
-        raise HypoTrekError(
-            f"Say with --base which version is today's: {', '.join(sorted(map(str, versions)))}."
-        )
-    return shape([y for _, n, s, y in found if name in (None, n) and (seeds is None or s in seeds)])
-
-
 def save(
     plan: dict[str, Any],
     result: dict[str, Any],
@@ -65,7 +50,7 @@ def save(
 ) -> list[Path]:
     """One note for every change that was run alone. The same change in the same setup replaces its older note.
 
-    ``log`` is what the base version logged (``base_log``). The adviser compares it with later base versions.
+    ``log`` is what the base version logged. The adviser compares it with later base versions.
     """
     folder = Path(brain)
     folder.mkdir(parents=True, exist_ok=True)
@@ -170,15 +155,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("plan")
     s.add_argument("runs", nargs="+")
     c = sub.add_parser("check", help="Which conclusions hold in this setup, and which need a new test")
-    n = sub.add_parser("next", help="What to try next in this setup, learned from all notes")
-    n.add_argument("--metric", required=True, help="The score that should improve")
-    n.add_argument(
-        "--log", nargs="+", default=[], help="Results of today's base version: a table or run folders"
-    )
-    n.add_argument("--base", help="The name of today's base version in that table, if it holds several")
-    n.add_argument("--map", help="Also write the proposals as a reason map, such as why.json")
-    n.add_argument("--better", choices=("higher", "lower"), default="higher")
-    for x in (s, c, n):
+    for x in (s, c):
         x.add_argument(
             "--setup", required=True, help="A flat JSON file that describes the base version and the data"
         )
@@ -191,24 +168,11 @@ def main(argv: list[str] | None = None) -> int:
                 plan = check_plan(json.loads(Path(a.plan).read_text(encoding="utf-8")))
             except (OSError, ValueError) as e:
                 raise HypoTrekError(f"Cannot read the plan {a.plan}: {e}") from e
-            log = base_log(a.runs, plan["base"], plan["seeds"])
-            saved = save(plan, conclude(plan, a.runs), setup, a.brain, log)
+            saved = save(plan, conclude(plan, a.runs), setup, a.brain)
             print(
                 "\n".join(f"saved {x}" for x in saved)
                 or "Nothing to save: no change was run alone with 3 seeds."
             )
-        elif a.do == "next":
-            from hypotrek.adviser import advise, draft, tell
-
-            known = [x for x in notes(a.brain) if x["metric"] == a.metric and "gain" in x]
-            found = advise(known, setup, base_log(a.log, a.base) if a.log else {})
-            print(tell(found, a.metric, len({json.dumps(x["setup"], sort_keys=True) for x in known})))
-            if a.map and any(f["expected"] > 0 for f in found):
-                if Path(a.map).exists():
-                    raise HypoTrekError(f"{a.map} exists already. Give the new map another name.")
-                text = json.dumps(draft(found, a.metric, a.better), indent=2, ensure_ascii=False)
-                Path(a.map).write_text(text + "\n", encoding="utf-8")
-                print(f"\nDraft of the next map: {a.map}")
         else:
             print(report(check(a.brain, setup)))
     except HypoTrekError as e:

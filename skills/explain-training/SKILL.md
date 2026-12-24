@@ -28,20 +28,6 @@ python -m hypotrek.brain check --setup setup.json
   `why.json` of step 1, with the noted value, not a milder one. A change that is already in today's version is tested
   by running that version without it. Then look for new ideas, starting from what turned out to help today.
 
-**What to try next.** When the notes come from several setups, do not pick what worked best on average, or what usually
-works: the same change helps in one setup and hurts in another. Train today's base version first, and ask:
-
-```bash
-python -m hypotrek.brain next --setup setup.json --log base.csv --metric val_score --map why.json
-```
-
-`base.csv` has the columns `run`, `seed` and what the base version logged, one row for every evaluation (or give the
-recorded run folders). It learns from all notes which settings and which signs in the log go together with a gain from
-each change, and says what to expect today and how far off that usually is. `--map` writes the next reason map with the
-best proposals and what earlier maps say about each. Follow its order unless you know a fact that the notes do not hold, and
-say so if you depart from it. Its proposals are hypotheses: add your own ideas that nobody tried, test, and save again,
-so that the next map starts wiser. For many setups at once, call it for each.
-
 ## 1. Before a comparison: plan how you will know why
 
 Running the old version and the new one shows *which* is better, never *why*, however many seeds. To conclude why,
