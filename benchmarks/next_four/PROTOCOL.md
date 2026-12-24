@@ -43,6 +43,20 @@ change helps alone, in r4 none does. Written 2026-12-24, before any session.
 - Without Claude: on 84 pairs of changes from an earlier run set, what the tool calls "helps" on 4 seeds must still be
   better than the old version on 4 other seeds in at least 9 of 10 cases. Result: 22 of 22.
 
+**Pilot** (8 sessions, 2026-12-24): both arms got 12 of 12 with runs behind them, and rescued 3 of 3. The existing plugin
+already makes Claude run every change alone, and Claude then reads the good one from the scores, although the verdict
+of the tool said "Nothing to explain yet". So there is no room to improve on these tasks, and rounds 1 and 2 of
+`rescue` are not run. One difference was seen, which no rule had named beforehand: all 4 sessions with the addition
+compared the recommended version with the old one on new seeds, and none of the 4 without it.
+
+**The harder test** (`--suite luck`, rounds 1 to 3, 12 sessions, written before any of them): six changes with small
+effects, of which one helps, and only enough runs for 3 seeds each, so that luck can make a useless change look good.
+
+- **Useless claims**: changes that do nothing, or hurt, called "helps", and the reverse. **Gain**: what the recommended recipe is
+  worth over the old one on 12 new seeds.
+- **Added if**: over the 6 pairs, after makes at least 3 fewer useless claims and its mean gain is not lower by more than
+  0.005, or its mean gain is higher by at least 0.01 with no more useless claims. There is no third version of this test.
+
 ## Idea 3: test the logging before the long run (`--suite monitor`)
 
 Claude writes `monitor.py` for a week-long run that cannot be repeated. The team names eight faults, each with the size

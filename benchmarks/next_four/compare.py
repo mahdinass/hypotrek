@@ -69,7 +69,20 @@ def summary(out: Path) -> str:
     rows = [json.loads(x) for x in (out / "sessions.jsonl").read_text(encoding="utf-8").splitlines()]
     keys = [
         k
-        for k in ("asked", "backed", "right", "wrong", "unknown", "runs", "output_tokens", "minutes")
+        for k in (
+            "asked",
+            "backed",
+            "right",
+            "wrong",
+            "unknown",
+            "rescued",
+            "found",
+            "useless_kept",
+            "gain",
+            "runs",
+            "output_tokens",
+            "minutes",
+        )
         if k in rows[0]
     ]
     lines = ["| Arm | Sessions | " + " | ".join(keys) + " |", "|---" * (len(keys) + 2) + "|"]
