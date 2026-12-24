@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from hypotrek.failure_map import check_risks
+from hypotrek.failure_map import usable_risks
 
 FORMAT = 1
 MAX_ROWS = 512  # rows of an activation matrix used for statistics
@@ -129,13 +129,17 @@ class Recorder:
         self._best: float | None = None
         self._goal = goal or {}
         self._closed = False
+        good_risks, bad_risks = usable_risks(risks or [])
+        for problem in bad_risks:
+            print(f"HypoTrek ignores a risk. {problem}", file=sys.stderr, flush=True)
         self.run: dict[str, Any] = {
             "format": FORMAT,
             "status": "running",
             "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "config": _clean(config or {}),
             "goal": _clean(self._goal),
-            "risks": check_risks(risks or []),
+            "risks": good_risks,
+            "unusable_risks": bad_risks,
             "command": [Path(sys.argv[0]).name, *sys.argv[1:]] if sys.argv else [],
             "git_commit": _git_commit(),
             "python": platform.python_version(),

@@ -134,3 +134,10 @@ def test_manifests_agree() -> None:
     assert [p["name"] for p in market["plugins"]] == [plugin["name"]] == ["hypotrek"]
     skill = (ROOT / "skills" / "explain-training" / "SKILL.md").read_text()
     assert skill.startswith("---\nname: explain-training\ndescription: ")
+
+
+def test_a_command_that_adds_the_recorder_passes(launch, tmp_path: Path) -> None:
+    """A held command loses its edits, so the very edit that the hook asks for must not be held."""
+    (tmp_path / "train.py").write_text(LOOP)
+    assert not launch("sed -i '1i from hypotrek.recorder import Recorder' train.py && python train.py")
+    assert launch("python train.py")

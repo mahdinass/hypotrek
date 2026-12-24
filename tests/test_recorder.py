@@ -14,6 +14,7 @@ torch = pytest.importorskip("torch")
 
 import torch.nn.functional as F  # noqa: E402
 
+from hypotrek.explain import preflight  # noqa: E402
 from hypotrek.recorder import Recorder  # noqa: E402
 
 
@@ -333,3 +334,17 @@ def test_the_script_ends_with_a_verdict_even_after_a_crash(tmp_path: Path, end: 
     run = json.loads((tmp_path / "run" / "run.json").read_text())
     assert run["status"] == status
     assert done.returncode == (0 if status == "completed" else 1)
+
+
+def test_a_bad_risk_is_reported_but_never_stops_training(tmp_path: Path, capsys) -> None:
+    good = {"title": "t", "seen_as": "gap", "log": "shift", "bad_when": "> 0", "test": "look"}
+    rec = Recorder(
+        tmp_path / "r", risks=[good | {"bad_when": "> 0 and low < 0"}, good, "no risk"], report=False
+    )
+    rec.log(0, shift=1.0)
+    rec.finish()
+    assert "Risk 1: bad_when" in capsys.readouterr().err
+    run = json.loads((tmp_path / "r" / "run.json").read_text())
+    assert [r["id"] for r in run["risks"]] == ["risk2"] and len(run["unusable_risks"]) == 2
+    out = preflight(tmp_path / "r")
+    assert not out["ready"] and "correct a risk" in out["add_before_running"][-1]["how"]

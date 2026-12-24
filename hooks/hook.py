@@ -39,7 +39,8 @@ WRAPPERS = {
 }
 IMPORT = re.compile(r"^\s*(?:from\s+([.\w]+)\s+import\s+([\w, ]+)|import\s+([\w., ]+))", re.M)
 
-HELD = """HypoTrek held this command once. {script} trains a PyTorch model, but nothing in it records \
+HELD = """HypoTrek held this command once. None of it ran: if it also edited files, make those edits \
+again first. {script} trains a PyTorch model, but nothing in it records \
 the signals that would explain a poor result, and they cannot be recovered after the run.
 
 If the result matters or the run takes more than about a minute, add the recorder first (skill \
@@ -151,6 +152,8 @@ def before_command(event: dict) -> dict | None:
     if os.environ.get("HYPOTREK_HOOK", "").lower() == "off":
         return None
     command = (event.get("tool_input") or {}).get("command") or ""
+    if "hypotrek" in command.lower():
+        return None  # the command itself adds the recorder, or belongs to HypoTrek
     cwd = Path(event.get("cwd") or os.getcwd())
     for script in scripts_in(command, cwd):
         if not trains_unrecorded(source_of(script, cwd)):

@@ -65,7 +65,7 @@ def preflight(run: str | Path | None = None, recorded: list[str] | None = None) 
         unknown = sorted(set(recorded) - set(SIGNALS))
         if unknown:
             raise HypoTrekError(f"Unknown signals {unknown}. Known signals: {sorted(SIGNALS)}.")
-        have, goal, unlogged = set(recorded), None, []
+        have, goal, unlogged, unusable = set(recorded), None, [], []
     else:
         view = load(run)
         have, goal = view.available(), view.goal
@@ -73,11 +73,12 @@ def preflight(run: str | Path | None = None, recorded: list[str] | None = None) 
         have |= {"train_loss"} if view.train_loss else set()
         have |= {"val_loss"} if view.val_loss else set()
         unlogged = [r for r in judge_risks(view) if r["status"] == NOT_RECORDED]
+        unusable = view.run.get("unusable_risks") or []
     blind = [c for c in CAUSES if not set(c.needs) <= have]
     missing = {s for c in blind for s in c.needs if s not in have}
     add = sorted(missing, key=lambda s: -sum(s in c.needs for c in blind))
     out: dict[str, Any] = {
-        "ready": not blind and not unlogged,
+        "ready": not blind and not unlogged and not unusable,
         "could_explain": [{"id": c.id, "title": c.title} for c in CAUSES if c not in blind],
         "could_not_explain": [
             {"id": c.id, "title": c.title, "missing": [s for s in c.needs if s not in have]} for c in blind
@@ -87,7 +88,8 @@ def preflight(run: str | Path | None = None, recorded: list[str] | None = None) 
         + [
             {"signal": r["log"], "how": f"log this project's own check: rec.log(step, {r['log']}=...)"}
             for r in unlogged
-        ],
+        ]
+        + [{"signal": None, "how": f"correct a risk: {problem}"} for problem in unusable],
     }
     if goal is not None and (not goal.get("metric") or goal.get("target") is None):
         out["also"] = (

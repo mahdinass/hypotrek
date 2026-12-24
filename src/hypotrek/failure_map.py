@@ -92,6 +92,17 @@ def check_risks(risks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def usable_risks(risks: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    """The risks that can be used, and what is wrong with the others: a typo must not stop a training run."""
+    good, problems = [], []
+    for i, r in enumerate(risks, 1):
+        try:
+            good.append(check_risks([r])[0] | {"id": f"risk{i}"})
+        except (HypoTrekError, AttributeError, TypeError) as e:
+            problems.append(str(e).replace("Risk 1", f"Risk {i}", 1))
+    return good, problems
+
+
 def judge_risks(v: View) -> list[dict[str, Any]]:
     """The project's own risks against its own numbers. Never more than possible: the threshold is a
     judgement made before the run, and passing it does not show that this is what went wrong."""

@@ -134,8 +134,9 @@ The plugin does three things, with nothing to install in your training environme
    thing, and to read the earlier verdicts so that it does not repeat a failure.
 
 It adds about 80 tokens to a session until it is used. Set `HYPOTREK_HOOK=off` to switch off the hold. The
-hook needs Python 3 on the path. It has not been tried on Windows yet. Whether the plugin makes Claude Code
-better is not shown yet: the [test](../benchmarks/claude_benchmark/PROTOCOL.md) is written but not run.
+hook needs Python 3 on the path. It works on Windows with Git Bash. It is not shown that the plugin makes Claude
+Code better: in a [pilot](../benchmarks/claude_benchmark/results/README.md) on six small projects, Claude solved
+all six with and without it, and the plugin cost about 45% more output tokens.
 
 ## Use it from Claude Code, Codex or Gemini through MCP
 

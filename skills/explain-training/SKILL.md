@@ -47,7 +47,7 @@ risks=[
         "title": "Some patients are in both training and validation",
         "seen_as": "too_good",       # nan, wild, stuck, high, gap or too_good
         "log": "patients_in_both",   # the name you pass to rec.log
-        "bad_when": "> 0",           # decide this before the run, never after
+        "bad_when": "> 0",           # one comparison with one number, decided before the run
         "test": "Split by patient and count the overlap.",
     },
 ]                                    # an argument of Recorder(...)
@@ -55,8 +55,12 @@ rec.log(0, patients_in_both=len(set(train_ids) & set(val_ids)))
 ```
 
 Look at the data first: what each column holds, how it was collected and split, what the simplest forecast
-scores, and which group matters most. Read earlier verdicts for risks that came true. Do not list a risk you cannot
+scores, and which group matters most. A fault that you already found and repaired is not a risk: name what could
+still go wrong. Read earlier verdicts for risks that came true. Do not list a risk you cannot
 measure; tell the user about it instead.
+
+Edit first and launch in a separate command. HypoTrek can hold the launch of a script that records
+nothing, and then no part of that command has run.
 
 ## 2. Before a long run: check for blind spots
 
