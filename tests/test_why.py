@@ -73,7 +73,7 @@ def test_half_of_the_difference_settles_nothing(tmp_path):
 def test_no_real_difference_means_nothing_to_explain(tmp_path):
     result = conclude(plan(), runs(tmp_path, new=0.7, noise=0.05))
     assert set(statuses(result).values()) == {NOT_SETTLED}
-    assert "Nothing to explain" in result["conclusion"]
+    assert "do not differ" in result["conclusion"]
 
 
 def test_a_bad_result_can_be_explained_against_the_score_hoped_for(tmp_path):
@@ -248,3 +248,17 @@ def test_how_one_of_several_changes_works(tmp_path):
 def test_a_plan_for_how_that_could_not_work_is_refused(bad):
     with pytest.raises(HypoTrekError):
         check_plan(how(**bad))
+
+
+@pytest.mark.parametrize(("new", "real"), [(0.7, False), (0.65, True)])
+def test_a_good_change_in_a_version_that_is_no_better_is_found(tmp_path, new, real):
+    reasons = [{"title": n, "run": n, "change": n} for n in ("good", "bad", "idle")]
+    wobble = {"old": 0, "new": 0.004, "good": 0, "bad": 0, "idle": 0.004}  # what luck adds or takes, by seed
+    rows = ["run,seed,acc"]
+    for n, y in {"old": 0.7, "new": new, "good": 0.8, "bad": 0.6, "idle": 0.7}.items():
+        rows += [f"{n},{s},{y + s / 1000 + wobble[n] * (-1) ** s}" for s in SEEDS]
+    (tmp_path / "r.csv").write_text("\n".join(rows))
+    result = conclude(plan(reasons=reasons), [tmp_path / "r.csv"])
+    assert result["difference_is_real"] == real
+    assert [r["alone"]["effect"] for r in result["reasons"]] == ["helps", "hurts", "no clear effect"]
+    assert "Helps when made alone: good (by 0.1). Hurts when made alone: bad (by 0.1)" in result["conclusion"]

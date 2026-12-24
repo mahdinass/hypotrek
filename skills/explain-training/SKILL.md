@@ -77,6 +77,11 @@ Report its words as they are: *supported*, *carries the difference, not shown ho
 run. If nothing is supported, it may take several changes together, or a reason that the map does not name: say so.
 Put the conclusion in your report, also when nobody asked for it.
 
+**No better, or worse?** That is a reason to look at the side runs, not to stop there: a good change is often hidden by
+a bad one. The verdict lists what helps and what hurts when made alone. Say in the report which changes are worth
+keeping, and if runs are left, try a version with only those, on seeds that were not used before. Two changes that help
+alone need not help together.
+
 ## 2. Before a single run: add the recorder
 
 ```python

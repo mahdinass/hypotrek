@@ -52,6 +52,7 @@ UNCLEAR = "carries the difference, not shown how"
 RULED_OUT = "ruled out as the main reason"
 NOT_SETTLED = "not settled"
 HINT = "only a hint"
+HELPS, HURTS = "helps", "hurts"  # what a change does alone, whatever the whole new version does
 HOW, NOT_HOW = "this is mainly how it works", "not mainly how it works"
 
 MOST, LITTLE = 2 / 3, 1 / 3  # share of the difference that a side run must, or must not, bring back
@@ -230,6 +231,7 @@ def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
         "question": plan["question"],
         "setup": plan.get("setup", ""),
         "difference_is_real": real,
+        "new_is_better": real and (sign > 0) == (plan["better"] == "higher"),
         "difference": _difference(plan, sign, statistics.fmean(gap)) if real else "",
         "scores": {
             n: {str(s): number(x) for s, x in v.items()} for n in runs_needed(plan) if (v := score.get(n))
@@ -252,6 +254,8 @@ def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
         found = out["reasons"][-1]
         arm = r.get("run")
         other = arm or (against if isinstance(against, str) else None)
+        if arm and (alone := _alone(score.get(arm, {}), base, plan)):
+            found["alone"] = alone
         moved = None
         if other and "log" in r:
             pairs = [
@@ -280,6 +284,16 @@ def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
         found["because"] = _because(found, moved)
     out["conclusion"] = _conclusion(out)
     return out
+
+
+def _alone(arm: dict[Any, float], base: dict[Any, float], plan: dict[str, Any]) -> dict[str, Any] | None:
+    """What this change does to the base version by itself, if it is more than luck would give."""
+    way = 1 if plan["better"] == "higher" else -1
+    gain = [way * (arm[s] - base[s]) for s in plan["seeds"] if s in arm and s in base]
+    if len(gain) < 3:
+        return None
+    effect = HELPS if _clear(gain, T975) else HURTS if _clear([-x for x in gain], T975) else "no clear effect"
+    return {"effect": effect, "by": number(abs(statistics.fmean(gain)))}
 
 
 def _how(
@@ -370,11 +384,9 @@ def _conclusion(out: dict[str, Any]) -> str:
         if r["status"] in (HOW, NOT_HOW)
     )
     out = {**out, "reasons": [r for r in out["reasons"] if "of" not in r]}
+    how += _rescue(out)
     if not out["difference_is_real"]:
-        return (
-            "Nothing to explain yet: the difference is not larger than luck would give with these seeds."
-            + how
-        )
+        return "The versions do not differ by more than luck would give with these seeds." + how
     by = {
         s: [r["title"] for r in out["reasons"] if r["status"] == s] for s in (SUPPORTED, UNCLEAR, RULED_OUT)
     }
@@ -392,6 +404,21 @@ def _conclusion(out: dict[str, Any]) -> str:
     return (
         text + how + (f" Ruled out as the main reason: {'; '.join(by[RULED_OUT])}." if by[RULED_OUT] else "")
     )
+
+
+def _rescue(out: dict[str, Any]) -> str:
+    """A version that is no better can hold a change that is: say so, or a good idea is thrown away with it."""
+    by = {e: [r for r in out["reasons"] if r.get("alone", {}).get("effect") == e] for e in (HELPS, HURTS)}
+    if out["new_is_better"] and not by[HURTS]:
+        return ""
+    text = ""
+    for effect, found in by.items():
+        if found:
+            text += f" {effect.capitalize()} when made alone: "
+            text += ", ".join(f"{r['run']} (by {fmt(r['alone']['by'])})" for r in found) + "."
+    if by[HELPS]:
+        text += " Try a version with only what helps, on new seeds, before dropping it."
+    return text
 
 
 # ---------------------------------------------------------------------------------------------- output
@@ -417,7 +444,13 @@ def before(plan: dict[str, Any]) -> str:
 def after(result: dict[str, Any]) -> str:
     lines = [f"# {result['question']}", "", result["conclusion"], ""]
     for r in result["reasons"]:
-        lines.append(f"- **{r['title']}**: {r['status']}. {r['because']}")
+        alone = r.get("alone")
+        does = (
+            f" Alone it {alone['effect']}, by {fmt(alone['by'])}."
+            if alone and alone["effect"] in (HELPS, HURTS)
+            else ""
+        )
+        lines.append(f"- **{r['title']}**: {r['status']}. {r['because']}{does}")
     lines += ["", "| Run | " + "Mean score | Every seed |", "|---|---|---|"]
     for name, s in result["scores"].items():
         lines.append(f"| {name} | {fmt(statistics.fmean(s.values()))} | {', '.join(map(fmt, s.values()))} |")
