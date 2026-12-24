@@ -27,6 +27,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from hypotrek.failure_map import check_risks
+
 FORMAT = 1
 MAX_ROWS = 512  # rows of an activation matrix used for statistics
 MAX_RANK = 256  # units (and rows) used for the effective rank
@@ -104,11 +106,14 @@ class Recorder:
         grace: float = 2.0,
         snapshots: bool = True,
         report: bool = True,
+        risks: list[dict[str, Any]] | None = None,
     ):
         """``goal`` names the metric that decides success: ``metric``, ``better`` ("higher" or
         "lower"), and optionally ``target`` and ``baseline`` (the score of a trivial predictor). ``budget`` is the
         share of the run's time that recording may take, after ``grace`` seconds are used up. With
-        ``report``, finishing writes the verdict to ``verdict.md`` and prints a summary."""
+        ``report``, finishing writes the verdict to ``verdict.md`` and prints a summary. ``risks`` are
+        ways this particular project could fail, each with a number to log that would show it; see
+        ``hypotrek.failure_map.RISK``."""
         self.path = Path(path)
         if (self.path / "run.json").exists():
             raise FileExistsError(f"{self.path} already holds a recorded run; use a new folder per run")
@@ -130,6 +135,7 @@ class Recorder:
             "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "config": _clean(config or {}),
             "goal": _clean(self._goal),
+            "risks": check_risks(risks or []),
             "command": [Path(sys.argv[0]).name, *sys.argv[1:]] if sys.argv else [],
             "git_commit": _git_commit(),
             "python": platform.python_version(),

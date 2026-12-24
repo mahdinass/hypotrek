@@ -23,6 +23,7 @@ from hypotrek.causes import (
     number,
 )
 from hypotrek.errors import HypoTrekError, NotFoundError
+from hypotrek.failure_map import judge_risks
 
 VERDICTS = {
     "worked": "The run met its goal.",
@@ -64,23 +65,29 @@ def preflight(run: str | Path | None = None, recorded: list[str] | None = None) 
         unknown = sorted(set(recorded) - set(SIGNALS))
         if unknown:
             raise HypoTrekError(f"Unknown signals {unknown}. Known signals: {sorted(SIGNALS)}.")
-        have, goal = set(recorded), None
+        have, goal, unlogged = set(recorded), None, []
     else:
         view = load(run)
         have, goal = view.available(), view.goal
         # A trial run is short, so a series that has started counts as recorded.
         have |= {"train_loss"} if view.train_loss else set()
         have |= {"val_loss"} if view.val_loss else set()
+        unlogged = [r for r in judge_risks(view) if r["status"] == NOT_RECORDED]
     blind = [c for c in CAUSES if not set(c.needs) <= have]
     missing = {s for c in blind for s in c.needs if s not in have}
     add = sorted(missing, key=lambda s: -sum(s in c.needs for c in blind))
     out: dict[str, Any] = {
-        "ready": not blind,
+        "ready": not blind and not unlogged,
         "could_explain": [{"id": c.id, "title": c.title} for c in CAUSES if c not in blind],
         "could_not_explain": [
             {"id": c.id, "title": c.title, "missing": [s for s in c.needs if s not in have]} for c in blind
+        ]
+        + [{"id": r["id"], "title": r["title"], "missing": [r["log"]]} for r in unlogged],
+        "add_before_running": [{"signal": s, "how": SIGNALS[s]} for s in add]
+        + [
+            {"signal": r["log"], "how": f"log this project's own check: rec.log(step, {r['log']}=...)"}
+            for r in unlogged
         ],
-        "add_before_running": [{"signal": s, "how": SIGNALS[s]} for s in add],
     }
     if goal is not None and (not goal.get("metric") or goal.get("target") is None):
         out["also"] = (
@@ -114,6 +121,9 @@ def explain(path: str | Path) -> dict[str, Any]:
             status, facts = c.rule(v)
         found[c.id] = {"id": c.id, "title": c.title, "status": status, "evidence": facts, "test": c.test}
 
+    # What the project itself warned about comes first: it is more specific than the general table.
+    found = {r["id"]: r for r in judge_risks(v)} | found
+
     def with_status(status: str) -> list[dict[str, Any]]:
         return [f for f in found.values() if f["status"] == status]
 
@@ -144,7 +154,7 @@ def explain(path: str | Path) -> dict[str, Any]:
         "status": v.run.get("status"),
         "error": v.run.get("error"),
         "causes": [] if met else causes,
-        "warnings": causes if met else [],
+        "warnings": causes + [f for f in possible if "log" in f] if met else [],
         "side_effects": [{**f, "follows_from": side_effects.get(f["id"], [])} for f in symptoms],
         "still_possible": possible,
         "not_recorded": unseen,
@@ -172,7 +182,7 @@ def _next_test(
     if possible:
         return possible[0]["test"]
     if unseen:
-        needed = sorted({s for f in unseen for s in BY_ID[f["id"]].needs})
+        needed = sorted({s for f in unseen for s in ([f["log"]] if "log" in f else BY_ID[f["id"]].needs)})
         return "Repeat a short run with everything recorded: " + ", ".join(needed) + "."
     return (
         "Try to fit 100 training rows perfectly. If that fails, the fault is in the model or the training "
@@ -318,6 +328,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m hypotrek.explain", description=__doc__)
     p.add_argument("run", nargs="+", help="Folder of a recorded run")
     p.add_argument("--good", nargs="+", help="Good runs to compare with")
+    p.add_argument("--map", action="store_true", help="Draw the failure map: map.html, map.canvas")
     p.add_argument(
         "--preflight", action="store_true", help="Before the long run: what could not be explained?"
     )
@@ -327,7 +338,11 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(compare(args.run, args.good), indent=2))
             return 0
         for run in args.run:
-            if args.preflight:
+            if args.map:
+                from hypotrek.failure_map import write_map
+
+                print("\n".join(str(path) for path in write_map(run)))
+            elif args.preflight:
                 out = preflight(run)
                 print("Ready." if out["ready"] else "Add before the long run:")
                 for a in out["add_before_running"]:

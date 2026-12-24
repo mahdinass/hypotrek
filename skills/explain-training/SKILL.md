@@ -36,6 +36,28 @@ The import works in this session without installing anything. If the user will r
 Claude Code, tell them that it needs the `hypotrek` package, and do not leave them with a script that
 fails to import.
 
+### Name what could go wrong in this project
+
+HypoTrek knows general causes. Only you and the user know this data. Before the first run, write 3 to 6
+risks that are specific to it, each with one number that would show it, and log that number:
+
+```python
+risks=[
+    {
+        "title": "Temperatures come in different units",
+        "seen_as": "gap",            # nan, wild, stuck, high, gap or too_good
+        "log": "temperature_gap",    # the name you pass to rec.log
+        "bad_when": "> 10",          # decide this before the run, never after
+        "test": "Compare the average temperature of the training and validation data.",
+    },
+]                                    # an argument of Recorder(...)
+rec.log(0, temperature_gap=abs(val_temp.mean() - train_temp.mean()))
+```
+
+Look at the data first: units, missing values, how it was split, what the simplest forecast scores, and
+which group matters most. Read earlier verdicts for risks that came true. Do not list a risk you cannot
+measure; tell the user about it instead.
+
 ## 2. Before a long run: check for blind spots
 
 Do a trial of a few hundred updates into its own folder, then:
@@ -44,7 +66,9 @@ Do a trial of a few hundred updates into its own folder, then:
 python -m hypotrek.explain --preflight runs/trial
 ```
 
-Add what it asks for before starting the long run.
+Add what it asks for before starting the long run. `python -m hypotrek.explain --map runs/trial` draws what
+could go wrong and what is logged to find it, as `map.html` and as `map.canvas` for Obsidian. Offer it to
+the user when they want to see the plan, or after a run to see what is left.
 
 ## 3. After the run: read the verdict before changing anything
 

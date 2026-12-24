@@ -54,6 +54,40 @@ It lists the causes that this run could not tell apart afterwards, and the lines
 script that uses its own logging, name what it records instead:
 `hypotrek preflight --recorded train_loss,val_loss`.
 
+## Add this project's own risks, and draw the failure map
+
+The general causes cannot know your data. Tell the recorder what could go wrong in this project, and
+which number would show it:
+
+```python
+rec = Recorder(
+    "runs/gru-1",
+    risks=[
+        {
+            "title": "Temperatures come in different units",
+            "seen_as": "gap",
+            "log": "temperature_gap",
+            "bad_when": "> 10",
+            "test": "Compare the average temperature of the training and validation data.",
+        }
+    ],
+)
+rec.log(0, temperature_gap=gap)
+```
+
+`seen_as` is what you would notice: `nan`, `wild` (the loss jumps), `stuck` (it barely falls), `high` (it
+levels off too early), `gap` (fine in training, bad in validation) or `too_good`. `bad_when` is a limit such
+as `> 10`, fixed before the run. The preflight check fails while the number is not logged. A risk that
+comes true is reported as possible, never as proven, and also when the run met its goal.
+
+```bash
+python -m hypotrek.explain --map runs/gru-1
+```
+
+This writes `map.html`, a page that opens in any browser, and `map.canvas` for Obsidian. The map links what
+you might see, what could cause it and what to log, in three states: an ordinary log, what this run
+records, and what is left after the run.
+
 ## 3. Read the verdict
 
 ```bash
