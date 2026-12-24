@@ -75,6 +75,12 @@ COMPARE = {
 RULE = re.compile(r"\s*(<=|>=|<|>)\s*(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*")
 
 
+def holds(rule: str, value: float) -> bool:
+    """Does this number mean trouble by a rule such as '> 0'? One that is not finite always does."""
+    op, limit = RULE.fullmatch(rule).groups()  # type: ignore[union-attr]
+    return not math.isfinite(value) or bool(COMPARE[op](value, number(float(limit))))
+
+
 def check_risks(risks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Refuse an unusable risk before the run, not after it."""
     out: list[dict[str, Any]] = []
@@ -108,13 +114,12 @@ def judge_risks(v: View) -> list[dict[str, Any]]:
     judgement made before the run, and passing it does not show that this is what went wrong."""
     out = []
     for r in v.run.get("risks") or []:
-        op, limit = RULE.fullmatch(r["bad_when"]).groups()  # type: ignore[union-attr]
         logged = v.metrics.get(r["log"])
         value = logged[-1][1] if logged else math.nan
         said = f"This project logged {r['log']} = {fmt(value)}; {r['bad_when']} means trouble."
         if not logged:
             status, facts = NOT_RECORDED, [f"Not recorded: {r['log']}."]
-        elif not math.isfinite(value) or COMPARE[op](value, number(float(limit))):
+        elif holds(r["bad_when"], value):
             status, facts = POSSIBLE, [said]
         else:
             status, facts = RULED_OUT, [said]
