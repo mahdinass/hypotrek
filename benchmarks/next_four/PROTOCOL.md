@@ -39,6 +39,11 @@ could not know. So there is room, and rounds 1 and 2 are run (12 sessions, befor
 since pilot 2 is wording: `why.md` said "how it works is not shown" also when the next sentence showed it. The skill
 is not changed for h2, because that would be fitting it to the test.
 
+**Result** (rounds 1 and 2, 12 sessions, 2026-12-24): before concluded 0 of 6, after 4 of 6, none wrong. **Passed.** Runs 145
+against 164, tokens 26,462 against 35,463 (34% more). h1 and h3 were concluded in both rounds, h2 in neither: one session did not
+think of dropout, the other ran dropout 0.5, which gave 37% of the gain, between the limits for yes and no. In h1 the
+answer came from the scores; `why.md` itself said "not settled", because the logged number had not moved.
+
 ## Idea 2: rescue a good change (`--suite rescue`)
 
 A new recipe makes three changes and is no better, or worse. Afterwards the team asks which to keep. In three tasks one
