@@ -57,14 +57,14 @@ const {plan: P, result: R} = /*MAP*/null;
 const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = x => Math.abs(x) >= 1000 ? Math.round(x).toLocaleString('en') : String(+x.toPrecision(3));
 const NAMES = ['With an ordinary log', 'With the map', ...(R ? ['After the runs'] : [])];
-const LOOK = {supported: 'yes', 'ruled out as the main reason': 'out'};
+const LOOK = {supported: 'yes', 'this is mainly how it works': 'yes', 'ruled out as the main reason': 'out', 'not mainly how it works': 'out'};
 let state = NAMES.length - 1;
 $('q').textContent = P.question;
 $('setup').textContent = P.setup ?? '';
 
 const last = (r, i) => {
   if (state === 0) return ['no', 'Stays a guess', 'Nothing in an ordinary log separates this reason from the others.'];
-  if (state === 1) return r.run ? ['', 'Can be concluded', `If this is the reason, most of the difference shows up in ${r.run} too.`] : ['no', 'Only a hint', 'No side run makes only this change.'];
+  if (state === 1) return r.run ? ['', 'Can be concluded', r.of ? (r.hold ? `If ${r.of} works this way, ${r.run} loses most of the gain.` : `If ${r.of} works this way, ${r.run} gives most of the gain too.`) : `If this is the reason, most of the difference shows up in ${r.run} too.`] : ['no', 'Only a hint', 'No side run makes only this change.'];
   const f = R.reasons[i];
   return [LOOK[f.status] ?? 'no', f.status[0].toUpperCase() + f.status.slice(1), f.because];
 };
@@ -74,7 +74,7 @@ const draw = () => {
   $('say').textContent = state === 2 ? R.conclusion : state ? `${can} of ${all} reasons can be concluded or ruled out.` : `0 of ${all} reasons can be concluded. They stay hypotheses.`;
   $('reasons').innerHTML = P.reasons.map((r, i) => {
     const [look, head, text] = last(r, i);
-    return `<div class="reason"><div><small>Reason</small><h3>${esc(r.title)}</h3></div>` +
+    return `<div class="reason"><div><small>${r.of ? `How ${esc(r.of)} works` : 'Reason'}</small><h3>${esc(r.title)}</h3></div>` +
       (state && r.log ? `<div><small>Log</small><code>${esc(r.log)}</code><p>Should be ${esc(r.expect)}</p></div>` : `<div class="no"><small>Log</small>${state ? 'No number planned' : 'Not measured'}</div>`) +
       (state && r.run ? `<div><small>Run next to it</small><code>${esc(r.run)}</code><p>${esc(r.change)}</p></div>` : '<div class="no"><small>Run next to it</small>Nothing</div>') +
       `<div class="${look}"><small>Verdict</small><h3>${esc(head)}</h3><p>${esc(text)}</p></div></div>`;

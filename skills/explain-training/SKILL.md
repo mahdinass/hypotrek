@@ -37,11 +37,29 @@ Write `why.json` in the project folder before the first run:
 - `base` is the version that the side runs start from, `against` the other one. You need not know which will win.
   For one disappointing model, `against` is the score that was hoped for, and each side run repairs one suspect.
 - Several changes at once: one reason and one side run for each, including the changes you think are harmless.
-  One change: split it into its parts, such as which network, layer or input it acts through.
+  One change: go straight to how it works, below.
 - `log` and `expect` name a number that shows *how* the change works. Leave both out if nothing fits, and then the
   plan can only show *which* change matters. Never use the score itself.
 - `use` says how a run is scored: its `last`, `mean` or `best` value of the metric.
 - Use the same seeds for every version, at least 3.
+
+**How does it work?** Knowing *which* change matters, people ask what it does. A change nearly always does something
+plainer as well, and that may be all there is to it: a schedule also makes the steps smaller, a bigger batch also
+shows more data, dropout also slows the training down. For the change that matters, or the only change, ask what
+simpler thing someone would say it "just" does, and test the 2 or 3 likeliest, each with a reason like this:
+
+```json
+{"title": "The schedule helps only because its steps are smaller on average", "of": "new",
+ "run": "small_steps", "change": "The old version with constant steps of that average size",
+ "log": "mean_lr", "expect": "lower"}
+```
+
+- `of` is the version whose gain is explained: a side run, or `against` when there is only one change.
+- The side run is the base version with only the simpler thing. If that cannot be done alone, use `"hold": true` and
+  run the changed version with the simpler thing undone.
+- `log` is required: it proves that the side run moved that number as far as the change does.
+- With several changes, keep some runs back, and add these reasons when you know which change matters, before
+  running them. Adding a question is fine; changing one after its result is not.
 
 `python -m hypotrek.why why.json` checks the plan, counts the runs and draws the map. If they are too many, make them
 shorter, or drop the side runs that matter least and tell the user what can then not be concluded. Do not go
@@ -55,7 +73,7 @@ python -m hypotrek.why why.json results.csv
 ```
 
 Report its words as they are: *supported*, *carries the difference, not shown how*, *ruled out as the main reason*,
-*not settled* or *only a hint*. Never turn a hint into a reason, change the plan after seeing a result, or leave out a
+*this is mainly how it works*, *not mainly how it works*, *not settled* or *only a hint*. Never turn a hint into a reason, change the plan after seeing a result, or leave out a
 run. If nothing is supported, it may take several changes together, or a reason that the map does not name: say so.
 Put the conclusion in your report, also when nobody asked for it.
 

@@ -20,6 +20,13 @@ plan names, for every reason, the side run that would settle it, and a number to
 score that was hoped for. Which of them does better need not be known. ``log`` and ``expect`` may be left out;
 then the plan can show which change matters, but not how. ``"setup"`` may say what was run, for the reader.
 
+A reason can also say *how* one change works. ``of`` names the version whose gain it explains, and its side run is one
+of two kinds: the base version with only that effect, or, with ``"hold": true``, the changed version with that
+effect taken away. ``log`` then also checks the side run itself: it must bring the number to where it belongs.
+
+    {"title": "Cosine only helps because its steps are smaller on average", "of": "cosine",
+     "run": "small_steps", "change": "Constant steps of the same average size", "log": "mean_lr", "expect": "lower"}
+
     python -m hypotrek.why why.json                # before: what could be concluded, and what to run
     python -m hypotrek.why why.json results.csv    # after: the conclusion for every reason
 
@@ -45,6 +52,7 @@ UNCLEAR = "carries the difference, not shown how"
 RULED_OUT = "ruled out as the main reason"
 NOT_SETTLED = "not settled"
 HINT = "only a hint"
+HOW, NOT_HOW = "this is mainly how it works", "not mainly how it works"
 
 MOST, LITTLE = 2 / 3, 1 / 3  # share of the difference that a side run must, or must not, bring back
 # 5% points of Student's t by degrees of freedom; between entries the stricter one is used. Two-sided for the
@@ -107,6 +115,16 @@ def check_plan(plan: dict[str, Any]) -> dict[str, Any]:
             need(all(text(r.get(k)) for k in SIDE_RUN), f"Reason {i}: a side run has: {SIDE_RUN}.")
             need(r["run"] not in taken, f"Reason {i}: the side run {r['run']!r} is already used.")
             taken.add(r["run"])
+    ran = {r["run"] for r in reasons if "run" in r and "of" not in r}  # type: ignore[union-attr]
+    for i, r in enumerate(reasons, 1):  # type: ignore[arg-type]
+        if "of" in r:
+            known = sorted(ran | ({other} if text(other) else set()))
+            need(r["of"] in known, f"Reason {i}: 'of' names the version it explains: {', '.join(known)}.")
+            need("run" in r and "log" in r, f"Reason {i} says how {r['of']} works: it needs 'run' and 'log'.")
+        need(
+            "of" in r or "hold" not in r, f"Reason {i}: 'hold' needs 'of', the version that is changed back."
+        )
+        need(isinstance(r.get("hold", False), bool), f"Reason {i}: 'hold' is true or false.")
     return out
 
 
@@ -220,6 +238,16 @@ def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
         "reasons": [],
     }
     for r in plan["reasons"]:
+        if "of" in r:
+            versions = {
+                k: score.get(n, {}) for k, n in (("base", plan["base"]), ("of", r["of"]), ("run", r["run"]))
+            }
+            numbers = {
+                k: {s: x[r["log"]] for s, x in signal.get(n, {}).items() if r["log"] in x}
+                for k, n in (("base", plan["base"]), ("of", r["of"]), ("run", r["run"]))
+            }
+            out["reasons"].append({**r, **_how(r, plan["seeds"], versions, numbers)})
+            continue
         out["reasons"].append({**r, **_judge(r, real)})  # filled in below
         found = out["reasons"][-1]
         arm = r.get("run")
@@ -252,6 +280,53 @@ def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
         found["because"] = _because(found, moved)
     out["conclusion"] = _conclusion(out)
     return out
+
+
+def _how(
+    r: dict[str, Any], seeds: list[Any], score: dict[str, Any], numbers: dict[str, Any]
+) -> dict[str, Any]:
+    """Does the change named in ``of`` work through this one effect?"""
+
+    def open_(because: str, **more: Any) -> dict[str, Any]:
+        return {"status": NOT_SETTLED, "because": because, **more}
+
+    both = [s for s in seeds if all(s in score[k] for k in score)]
+    if len(both) < 3:
+        return open_("Fewer than 3 seeds can be compared.")
+    gain = [score["of"][s] - score["base"][s] for s in both]
+    sign = 1 if statistics.fmean(gain) >= 0 else -1
+    if not _clear([sign * x for x in gain], T975):
+        return open_(
+            f"{r['of']} alone makes no difference larger than luck would give, so there is nothing to split."
+        )
+    a, b = ("of", "run") if r.get("hold") else ("run", "base")  # what this effect gives
+    through = [sign * (score[a][s] - score[b][s]) for s in both]
+    rest = [sign * x - y for x, y in zip(gain, through, strict=True)]
+    share = statistics.fmean(through) / abs(statistics.fmean(gain))
+    out: dict[str, Any] = {"share": number(share)}
+    logged = [s for s in both if all(s in numbers[k] for k in numbers)]
+    if len(logged) < 3:
+        return open_(f"{r['log']} was not recorded in enough runs, so the side run cannot be checked.", **out)
+    level = {k: statistics.fmean(numbers[k][s] for s in logged) for k in numbers}
+    out["signal"] = {
+        "without": number(level["base"]),
+        "with_change": number(level["of"]),
+        "side": number(level["run"]),
+    }
+    seen = f"{r['log']}: {fmt(level['base'])} before, {fmt(level['of'])} with {r['of']}, {fmt(level['run'])} in {r['run']}"
+    way = 1 if r["expect"] == "higher" else -1
+    if not _clear([way * (numbers["of"][s] - numbers["base"][s]) for s in logged]):
+        return open_(f"{r['of']} did not change the number as expected ({seen}).", **out)
+    aim = level["base"] if r.get("hold") else level["of"]
+    if abs(level["run"] - aim) > LITTLE * abs(level["of"] - level["base"]):
+        return open_(f"The side run did not bring the number to where it should be ({seen}).", **out)
+    kind = "Without this effect, the change loses" if r.get("hold") else "This effect alone gives"
+    text = f"{kind} {100 * share:.0f}% of what {r['of']} gives ({seen})."
+    if share >= MOST and _clear(through):
+        return {"status": HOW, "because": text, **out}
+    if share <= LITTLE and _clear(rest):
+        return {"status": NOT_HOW, "because": text, **out}
+    return open_(text + " That is not enough to say yes or no.", **out)
 
 
 def _difference(plan: dict[str, Any], sign: int, gap: float) -> str:
@@ -289,8 +364,17 @@ def _because(r: dict[str, Any], moved: bool | None) -> str:
 
 
 def _conclusion(out: dict[str, Any]) -> str:
+    how = "".join(
+        f" How {r['of']} works: {r['title']}: {r['status']}."
+        for r in out["reasons"]
+        if r["status"] in (HOW, NOT_HOW)
+    )
+    out = {**out, "reasons": [r for r in out["reasons"] if "of" not in r]}
     if not out["difference_is_real"]:
-        return "Nothing to explain yet: the difference is not larger than luck would give with these seeds."
+        return (
+            "Nothing to explain yet: the difference is not larger than luck would give with these seeds."
+            + how
+        )
     by = {
         s: [r["title"] for r in out["reasons"] if r["status"] == s] for s in (SUPPORTED, UNCLEAR, RULED_OUT)
     }
@@ -298,12 +382,16 @@ def _conclusion(out: dict[str, Any]) -> str:
         text = "Supported: " + "; ".join(by[SUPPORTED]) + "."
     elif by[UNCLEAR]:
         text = "One change carries most of it, but how it works is not shown: " + "; ".join(by[UNCLEAR]) + "."
+    elif not out["reasons"]:
+        text = ""
     elif len(by[RULED_OUT]) == len(out["reasons"]):
         text = "No change in the map does it alone: it takes several together, or something the map does not name."
     else:
         text = "The difference is real, but none of the reasons in the map is shown to carry it."
-    text = f"{out['difference']} {text}"
-    return text + (f" Ruled out as the main reason: {'; '.join(by[RULED_OUT])}." if by[RULED_OUT] else "")
+    text = f"{out['difference']} {text}".strip()
+    return (
+        text + how + (f" Ruled out as the main reason: {'; '.join(by[RULED_OUT])}." if by[RULED_OUT] else "")
+    )
 
 
 # ---------------------------------------------------------------------------------------------- output
@@ -314,6 +402,9 @@ def before(plan: dict[str, Any]) -> str:
         lines.append(f"- **{r['title']}**")
         if "log" in r:
             lines.append(f"  - Log `{r['log']}`. If true, it is {r['expect']}.")
+        if "of" in r:
+            part = "without this effect" if r.get("hold") else "with only this effect"
+            lines.append(f"  - Shows how `{r['of']}` works: compares it with a run {part}.")
         if r.get("run"):
             lines.append(f"  - Side run `{r['run']}`: {r['change']}. Can be concluded.")
         else:

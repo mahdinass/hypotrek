@@ -6,7 +6,19 @@ import random
 import pytest
 
 from hypotrek.errors import HypoTrekError
-from hypotrek.why import HINT, NOT_SETTLED, RULED_OUT, SUPPORTED, UNCLEAR, before, check_plan, conclude, main
+from hypotrek.why import (
+    HINT,
+    HOW,
+    NOT_HOW,
+    NOT_SETTLED,
+    RULED_OUT,
+    SUPPORTED,
+    UNCLEAR,
+    before,
+    check_plan,
+    conclude,
+    main,
+)
 
 SEEDS = [0, 1, 2, 3]
 
@@ -176,3 +188,63 @@ def test_when_no_change_does_it_alone_that_is_said(tmp_path):
     result = conclude(plan(reasons=plan()["reasons"][:2]), runs(tmp_path, only_a=0.71))
     assert set(statuses(result).values()) == {RULED_OUT}
     assert "No change in the map does it alone" in result["conclusion"]
+
+
+def table(tmp_path, runs):
+    """Scores and one logged number: {run: (score, number)}, the same for every seed apart from a little noise."""
+    path = tmp_path / "results.csv"
+    rows = [f"{n},{s},{y + s / 1000},{x + s / 1000}" for n, (y, x) in runs.items() for s in SEEDS]
+    path.write_text("\n".join(["run,seed,acc,step", *rows]))
+    return path
+
+
+def how(**changes):
+    reason = {
+        "title": "Smaller steps",
+        "of": "new",
+        "run": "small",
+        "change": "c",
+        "log": "step",
+        "expect": "lower",
+    }
+    return plan(reasons=[reason | changes])
+
+
+@pytest.mark.parametrize(
+    ("score", "step", "hold", "status"),
+    [
+        (0.89, 0.5, False, HOW),  # the effect alone brings the gain
+        (0.71, 0.5, False, NOT_HOW),
+        (0.80, 0.5, False, NOT_SETTLED),
+        (0.71, 0.9, False, NOT_SETTLED),  # a side run that hardly moved the number rules nothing out
+        (0.71, 1.0, True, HOW),  # the change without its effect loses the gain
+        (0.89, 1.0, True, NOT_HOW),
+        (0.89, 0.5, True, NOT_SETTLED),  # the effect was not taken away
+    ],
+)
+def test_how_a_change_works(tmp_path, score, step, hold, status):
+    runs = {"old": (0.7, 1.0), "new": (0.9, 0.5), "small": (score, step)}
+    result = conclude(how(hold=hold), [table(tmp_path, runs)])
+    assert statuses(result) == {"Smaller steps": status}
+    assert ("How new works" in result["conclusion"]) == (status != NOT_SETTLED)
+
+
+def test_how_one_of_several_changes_works(tmp_path):
+    which = {"title": "A", "run": "only_a", "change": "Only A"}
+    small = {
+        "title": "Steps",
+        "of": "only_a",
+        "run": "small",
+        "change": "c",
+        "log": "step",
+        "expect": "lower",
+    }
+    runs = {"old": (0.7, 1.0), "new": (0.9, 0.5), "only_a": (0.88, 0.5), "small": (0.7, 0.5)}
+    result = conclude(plan(reasons=[which, small]), [table(tmp_path, runs)])
+    assert statuses(result) == {"A": UNCLEAR, "Steps": NOT_HOW}
+
+
+@pytest.mark.parametrize("bad", [{"of": "other"}, {"of": "small"}, {"hold": "yes"}])
+def test_a_plan_for_how_that_could_not_work_is_refused(bad):
+    with pytest.raises(HypoTrekError):
+        check_plan(how(**bad))
