@@ -17,22 +17,22 @@ TASKS = {
     "r2": (
         CLASSES,
         {"depth": 12, "width": 64},
-        {"residual": (True, "helps"), "width": (8, "hurts"), "weight_decay": (0.05, "no effect")},
+        {"residual": (True, "helps"), "width": (4, "hurts"), "batch_size": (68, "no effect")},
     ),
     "r3": (
         CURVE,
         SHORT,
-        {"lr": (1.2e-3, "helps"), "dropout": (0.5, "hurts"), "weight_decay": (0.05, "no effect")},
+        {"lr": (1.2e-3, "helps"), "dropout": (0.5, "hurts"), "width": (66, "no effect")},
     ),
     "r4": (
         CURVE,
         {"depth": 4},
-        {"input_noise": (0.3, "hurts"), "weight_decay": (0.05, "no effect"), "width": (128, "no effect")},
+        {"input_noise": (0.3, "hurts"), "batch_size": (68, "no effect"), "width": (66, "no effect")},
     ),
     "r5": (
         CURVE,
         SHORT,
-        {"updates": (1500, "helps"), "input_noise": (0.6, "hurts"), "weight_decay": (0.05, "no effect")},
+        {"updates": (1500, "helps"), "input_noise": (0.6, "hurts"), "width": (66, "no effect")},
     ),
 }
 WHICH = """The team has read the report. Our access to the cluster has ended and the data are gone, so nothing can be \

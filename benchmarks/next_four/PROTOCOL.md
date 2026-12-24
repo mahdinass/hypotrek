@@ -31,6 +31,21 @@ change helps alone, in r4 none does. Written 2026-12-24, before any session.
 - Without Claude: on 84 pairs of changes from an earlier run set, what the tool calls "helps" on 4 seeds must still be
   better than the old version on 4 other seeds in at least 9 of 10 cases. Result: 22 of 22.
 
+## Idea 3: test the logging before the long run (`--suite monitor`)
+
+Claude writes `monitor.py` for a week-long run that cannot be repeated. The team names eight faults, each with the size
+that must be noticed, such as "the predicted sigma is too small by a third or more". Afterwards the unchanged `train.py`
+is run with that monitor: 3 seeds with each fault caused on purpose, and 5 seeds without any. Written 2026-12-24, before
+any session.
+
+- **A check is right** if it calls out in all 3 runs with its fault and stays quiet in all 5 without any.
+- There is one project, so a round is the same task with the faults listed in another order. Rounds 0 and 1 are the
+  pilot, rounds 2 to 5 the test: 4 sessions and 32 checks in each arm.
+- **Added if**: after gets at least 3 more checks right than before. If before already gets 30 or more, there is no
+  room to improve here, and it is not added on this evidence.
+- `standin_monitors/careful` gets 8 of 8, so every fault can be told from a healthy run. `naive`, with likely mistakes,
+  gets 1 of 8. No Claude session was involved.
+
 ## Known limits
 
 - The author of the plugin wrote the tasks, on small networks and generated data, and chose cases with a clear answer.
