@@ -16,6 +16,7 @@ import json
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +24,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+GRADING = threading.Lock()
 sys.path[:0] = [str(HERE), str(HERE.parent / "why_benchmark")]
 
 from run import ask, read  # noqa: E402  (the one in why_benchmark)
@@ -58,7 +60,8 @@ def session(out: Path, suite, name: str, round_: int, arm: str, plugin: Path | N
         answer = json.loads((work / "answer.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         answer, row["problem"] = None, f"no usable answer: {type(e).__name__}"
-    row |= suite.grade(name, round_, answer, before, work)
+    with GRADING:  # grading can train models, and PyTorch has one source of luck for all threads
+        row |= suite.grade(name, round_, answer, before, work)
     row |= {"output_tokens": tokens, "minutes": round((time.time() - start) / 60, 1)}
     with open(out / "sessions.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
