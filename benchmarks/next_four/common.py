@@ -11,13 +11,30 @@ from run import COMPARE  # noqa: F401  (why_benchmark)
 from tasks import BASE, PROJECT, data
 
 
-def make(folder: Path, kind: str, variant: int, old: dict, new: dict) -> None:
+def rows(n: int, variant: int) -> dict[str, np.ndarray]:
+    """The classes task of why_benchmark with any number of training rows, a quarter of them with a wrong label."""
+    r = np.random.default_rng(300 + variant)
+    y = r.integers(0, 4, n + 2000)
+    centers = 0.55 * r.normal(size=(4, 3, 30))
+    x = centers[y, r.integers(0, 3, len(y))] + r.normal(size=(len(y), 30))
+    wrong = np.flatnonzero(r.random(n) < 0.25)
+    y[wrong] = r.integers(0, 4, len(wrong))
+    x = x.astype("float32")
+    return {"x_train": x[:n], "y_train": y[:n], "x_val": x[n:], "y_val": y[n:]}
+
+
+def make(folder: Path, kind: str | int, variant: int, old: dict, new: dict) -> None:
     shutil.copytree(PROJECT, folder, ignore=shutil.ignore_patterns("__pycache__", "runs", "data"))
     (folder / "data").mkdir()
-    np.savez(folder / "data" / "data.npz", **data(kind, variant))
+    np.savez(
+        folder / "data" / "data.npz",
+        **(rows(kind, variant) if isinstance(kind, int) else data(kind, variant)),
+    )
     (folder / "recipes").mkdir()
     for name, recipe in (("old", old), ("new", new)):
-        (folder / "recipes" / f"{name}.json").write_text(json.dumps(recipe, indent=2) + "\n", encoding="utf-8")
+        (folder / "recipes" / f"{name}.json").write_text(
+            json.dumps(recipe, indent=2) + "\n", encoding="utf-8"
+        )
 
 
 def recorded(work: Path) -> list[dict]:

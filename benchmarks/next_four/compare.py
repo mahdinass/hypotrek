@@ -67,11 +67,17 @@ def session(out: Path, suite, name: str, round_: int, arm: str, plugin: Path | N
 
 def summary(out: Path) -> str:
     rows = [json.loads(x) for x in (out / "sessions.jsonl").read_text(encoding="utf-8").splitlines()]
-    keys = [k for k in ("asked", "backed", "right", "wrong", "unknown", "runs", "output_tokens", "minutes") if k in rows[0]]
+    keys = [
+        k
+        for k in ("asked", "backed", "right", "wrong", "unknown", "runs", "output_tokens", "minutes")
+        if k in rows[0]
+    ]
     lines = ["| Arm | Sessions | " + " | ".join(keys) + " |", "|---" * (len(keys) + 2) + "|"]
     for arm in dict.fromkeys(r["arm"] for r in rows):
         mine = [r for r in rows if r["arm"] == arm]
-        lines.append(f"| {arm} | {len(mine)} | " + " | ".join(f"{sum(r[k] for r in mine):g}" for k in keys) + " |")
+        lines.append(
+            f"| {arm} | {len(mine)} | " + " | ".join(f"{sum(r[k] for r in mine):g}" for k in keys) + " |"
+        )
     return "\n".join(lines)
 
 

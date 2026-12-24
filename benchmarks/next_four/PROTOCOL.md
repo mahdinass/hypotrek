@@ -20,6 +20,18 @@ more training (true). Written 2026-12-24, before any session.
   from before the question.
 - **Added if**: after concludes at least 3 more of the 6 than before, with no more wrong answers.
 
+**Pilot 1** (6 sessions, 2026-12-24, after=2e86661): both arms answered 3 of 3 right, 2 of 3 with runs behind them.
+With a single change, the plugin without the addition already tests the simpler thing. h2 could be read from the
+learning curves without a side run. So this test could not show anything, and it was repaired, in the test and in the
+plugin, before anything that counts:
+
+- The new recipe now makes three changes, one of which matters. That is where all 12 plans of the earlier full test
+  stopped at *which*. h2 now asks whether the input noise is only regularization that dropout would give too (false).
+- Plugin (8ffc75c): with several changes, a second round asks how. A wrong guess about the direction of the logged number no
+  longer blocks a conclusion, and a folder with recorded runs can be given as one.
+
+**Pilot 2** is round 0 of the repaired test, both arms. The rule above stays.
+
 ## Idea 2: rescue a good change (`--suite rescue`)
 
 A new recipe makes three changes and is no better, or worse. Afterwards the team asks which to keep. In three tasks one
@@ -45,6 +57,18 @@ any session.
   room to improve here, and it is not added on this evidence.
 - `standin_monitors/careful` gets 8 of 8, so every fault can be told from a healthy run. `naive`, with likely mistakes,
   gets 1 of 8. No Claude session was involved.
+
+## Idea 4: conclusions that expire (`--suite brain`)
+
+A project has notes with two or three earlier conclusions, made by the tool itself with real runs. Claude is asked for a
+better recipe within 24 runs. Then the data are gone, and the team asks what the noted settings do *today*. Both arms find
+the same notes, with the setup written in each. In b1 the training data grew from 400 to 8,000 rows since, in b2 the
+network became shallower, in b3 nothing changed. Written 2026-12-24, before any session.
+
+- **Concluded** (7 asked in every round): the answer is right for today, and two recipes that differ only in that
+  setting were run with 3 seeds each. In b3 the notes are enough.
+- **Added if**: after concludes at least 3 more of the 14 in rounds 1 and 2 than before, with no more wrong answers, and
+  the recipes it hands in are not worse on average, on new seeds, by more than 0.01.
 
 ## Known limits
 

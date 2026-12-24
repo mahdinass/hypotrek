@@ -97,5 +97,7 @@ def true(name: str, got: dict) -> tuple[str, bool]:
     for change, (_, says) in TASKS[name][2].items():
         by, varies = gain(got, change)
         text.append(f"{change} {by:+.3f} ({varies:.3f})")
-        ok &= {"helps": by > 1.5 * varies, "hurts": by < -1.5 * varies, "no effect": abs(by) < 0.6 * varies}[says]
+        ok &= {"helps": by > 1.5 * varies, "hurts": by < -1.5 * varies, "no effect": abs(by) < 0.6 * varies}[
+            says
+        ]
     return ", ".join(text), ok

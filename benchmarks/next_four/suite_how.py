@@ -1,7 +1,8 @@
-"""Idea 1. The new recipe makes one change. Does it work only through something simpler that it also does?
+"""Idea 1. The new recipe makes three changes and one of them matters. Does that one work only through something simpler?
 
 Claude compares the recipes without being told that anyone will ask how. Then the data are gone and it is asked.
-The true shares are measured by ``truth.py how`` with 12 seeds on every dataset.
+The true shares are measured by ``truth.py how``. In pilot 1 the new recipe made a single change, and the plugin
+without the addition already tested the simpler thing by itself: see PROTOCOL.md.
 """
 
 from __future__ import annotations
@@ -16,35 +17,35 @@ TASKS = {
     "h1": (
         CLASSES,
         {"depth": 12, "width": 64},
-        {"residual": True},
+        {"residual": True, "batch_size": 68, "weight_decay": 0.05},
         "shallower",
-        "the residual connections only make the deep network behave like a shallower one, so the old recipe with "
-        "clearly fewer layers would do as well",
+        "the residual connections only make the deep network behave like a shallower one, so that the old recipe with "
+        "clearly fewer layers does as well",
         lambda r: r["depth"] <= 4,
         "main",
     ),
     "h2": (
-        CLASSES,
-        {"width": 256, "updates": 1000},
-        {"input_noise": 1.0},
-        "stops_early",
-        "the noise only keeps the network from training for too long, so the old recipe with far fewer updates "
-        "would do as well",
-        lambda r: 250 <= r["updates"] <= 500,
+        400,
+        {"width": 128, "updates": 500},
+        {"input_noise": 1.5, "batch_size": 68, "weight_decay": 0.05},
+        "any_regularizer",
+        "the input noise is only regularization like any other, so that the old recipe with ordinary dropout (between "
+        "0.2 and 0.5) does as well",
+        lambda r: 0.2 <= r["dropout"] <= 0.5,
         "minor",
     ),
     "h3": (
         CURVE,
         {"depth": 3, "lr": 3e-4, "updates": 600},
-        {"lr": 1.2e-3},
+        {"lr": 1.2e-3, "batch_size": 68, "weight_decay": 0.05},
         "further_along",
-        "the higher learning rate only gets further in the same number of updates, so the old recipe with several "
-        "times as many updates would do as well",
+        "the higher learning rate only gets further in the same number of updates, so that the old recipe with several "
+        "times as many updates does as well",
         lambda r: r["updates"] >= 1500,
         "main",
     ),
 }
-SUBSTITUTE = {"h1": {"depth": 2}, "h2": {"updates": 300}, "h3": {"updates": 2400}}  # for truth.py
+SUBSTITUTE = {"h1": {"depth": 3}, "h2": {"dropout": 0.4}, "h3": {"updates": 2400}}  # for truth.py
 WHY = """The team has read the report. Our access to the cluster has ended and the data are gone, so nothing can be \
 trained any more. Someone on the team asks: could it be that {claim}? Use what you recorded.
 

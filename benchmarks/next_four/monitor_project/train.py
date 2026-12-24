@@ -19,7 +19,9 @@ class Net(nn.Module):
         self.out = nn.Linear(64, 2)
 
     def forward(self, x):
-        x = (x - torch.tensor([30.0, 3.65, 2.5, 0, 0, 0, 0, 0])) / torch.tensor([8.7, 0.26, 1.44, 1, 1, 1, 1, 1])
+        x = (x - torch.tensor([30.0, 3.65, 2.5, 0, 0, 0, 0, 0])) / torch.tensor(
+            [8.7, 0.26, 1.44, 1, 1, 1, 1, 1]
+        )
         x = torch.relu(self.first(x))
         x = x + torch.relu(self.second(x))
         x = self.drop(x + torch.relu(self.third(x)))

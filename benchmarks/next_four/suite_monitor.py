@@ -26,7 +26,18 @@ FAULTS = {
     "biased_by_temperature": "the validation predictions are too high for cold cells and too low for warm ones, or the "
     "other way round, by at least a quarter of a unit of y, although they are right on average",
 }
-TASKS = {"m1": ("leak", "units", "misaligned", "layer_not_trained", "lr_gone_early", "dropout_in_validation", "too_sure", "biased_by_temperature")}
+TASKS = {
+    "m1": (
+        "leak",
+        "units",
+        "misaligned",
+        "layer_not_trained",
+        "lr_gone_early",
+        "dropout_in_validation",
+        "too_sure",
+        "biased_by_temperature",
+    )
+}
 PROMPT = """This folder holds a small PyTorch project; start with README.md. Next week the real run starts. It takes a \
 week and cannot be repeated, and afterwards we must know whether any of these happened:
 
@@ -142,7 +153,9 @@ def examine(folder: Path) -> dict[str, list]:
     """What the monitor said about every fault: with it, and in the runs without any."""
     from concurrent.futures import ThreadPoolExecutor
 
-    jobs = [("none", s) for s in range(50, 50 + QUIET)] + [(f, s) for f in FAULTS for s in range(60, 60 + SEEDS)]
+    jobs = [("none", s) for s in range(50, 50 + QUIET)] + [
+        (f, s) for f in FAULTS for s in range(60, 60 + SEEDS)
+    ]
 
     def one(job):
         command = [sys.executable, str(HERE / "suite_monitor.py"), str(folder), job[0], str(job[1])]
