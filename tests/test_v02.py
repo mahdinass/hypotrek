@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import make_lab, wait_done
+from conftest import make_lab, succeeded, wait_done
 from hypotrek import audit, datasets
 from hypotrek.errors import BudgetExceededError, HypoTrekError, IntegrityError
 from hypotrek.lab import Lab
@@ -168,16 +168,16 @@ def test_holdout_budget_is_shared_across_studies_and_reregistrations(lab: Lab) -
     s2 = lab.create_study("two", "o", a["dataset_id"], budget={"max_holdout_evaluations": 1})["study_id"]
     r1 = lab.run_experiment(s1, "lin", model="linear")["run_id"]
     r2 = lab.run_experiment(s2, "lin", model="linear", params={"C": 0.5})["run_id"]
-    wait_done(lab, r1)
-    wait_done(lab, r2)
+    succeeded(lab, r1)
+    succeeded(lab, r2)
     he = lab.holdout_evaluate(r1, "Final candidate chosen by cross-validation in study one.")
-    wait_done(lab, he["holdout_eval_id"])
+    succeeded(lab, he["holdout_eval_id"])
     with pytest.raises(BudgetExceededError):
         lab.holdout_evaluate(r2, "A second study on the same data should not get a fresh holdout.")
     b = lab.register_dataset("bc_b", "sklearn:breast_cancer", folds=3, repeats=1, seed=7)
     s3 = lab.create_study("three", "o", b["dataset_id"], budget={"max_holdout_evaluations": 1})["study_id"]
     r3 = lab.run_experiment(s3, "lin", model="linear")["run_id"]
-    wait_done(lab, r3)
+    succeeded(lab, r3)
     with pytest.raises(BudgetExceededError):
         lab.holdout_evaluate(r3, "Re-registering the same rows should not reset the holdout budget.")
     usage = lab.study_status(s3)["budget"]["holdout_evaluations"]

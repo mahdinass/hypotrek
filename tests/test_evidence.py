@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import wait_done
+from conftest import succeeded, wait_done
 from hypotrek.cli import main as cli_main
 from hypotrek.evidence import export_bundle, fingerprint, verify_bundle
 from hypotrek.lab import Lab
@@ -43,7 +43,7 @@ def bundle(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, str]:
         assert wait_done(lab, r)["status"] == "succeeded"
     lab.conclude_hypothesis(hyp, cand, base, reasoning="paired test over identical folds")
     he = lab.holdout_evaluate(cand, justification="Supported over the baseline; confirm it once")
-    wait_done(lab, he["holdout_eval_id"])
+    succeeded(lab, he["holdout_eval_id"])
     out = export_bundle(lab, sid, root / "bundle.zip")
     assert out["key_fingerprint"] == fingerprint(lab.keys.public_key())
     return root / "bundle.zip", out["key_fingerprint"]

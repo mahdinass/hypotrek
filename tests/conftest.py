@@ -46,6 +46,13 @@ def wait_done(lab: Lab, run_id: str, timeout: float = 600) -> dict:
     raise AssertionError(f"{run_id} did not finish within {timeout}s")
 
 
+def succeeded(lab: Lab, run_id: str) -> dict:
+    """Wait for a run that has to succeed. If it does not, the failure shows the run's own error."""
+    out = wait_done(lab, run_id)
+    assert out["status"] == "succeeded", out
+    return out
+
+
 def fake_success(
     lab: Lab, run_id: str, scores: list[float], metric: str = "accuracy", splits_hash: str | None = None
 ) -> None:
