@@ -32,6 +32,13 @@ plugin, before anything that counts:
 
 **Pilot 2** is round 0 of the repaired test, both arms. The rule above stays.
 
+**Result of pilot 2** (6 sessions, 2026-12-24): before concluded 0 of 3, after 2 of 3, none wrong, with 70 against 73
+runs and 55% more tokens. All six sessions ran each change alone. Only the three with the addition also tested how the
+one that mattered works. The third (h2) tested early stopping and a small network, not dropout, and said that it
+could not know. So there is room, and rounds 1 and 2 are run (12 sessions, before=b09c4a8, after=f965c33). The only change
+since pilot 2 is wording: `why.md` said "how it works is not shown" also when the next sentence showed it. The skill
+is not changed for h2, because that would be fitting it to the test.
+
 ## Idea 2: rescue a good change (`--suite rescue`)
 
 A new recipe makes three changes and is no better, or worse. Afterwards the team asks which to keep. In three tasks one
