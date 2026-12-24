@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+**Checkpoint, 2026-12-24.** HypoTrek is now centred on one question: why did a result come out as it did? In a test with
+rules set beforehand, Claude Code concluded 18 of 18 reasons with the plugin and 0 of 18 without it. The lab of v0.3.0
+is still here, documented in [docs/lab.md](docs/lab.md).
+
 ### Added
 
 - **Explain a training run** ([guide](docs/explain-runs.md)). A flight recorder for PyTorch

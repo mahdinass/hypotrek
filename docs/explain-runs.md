@@ -1,4 +1,43 @@
-# Explain a training run
+# Explain a result
+
+Two questions, two tools:
+
+- **Why did one version do better than another, or why does a model miss its target?** Use the
+  [reason map](#conclude-why-a-result-came-out-as-it-did). It works with any training framework.
+- **Why did this one training run fail?** Use the [recorder](#explain-a-single-training-run). It needs PyTorch.
+
+With the Claude Code plugin, Claude does both by itself.
+
+## Conclude why a result came out as it did
+
+When one version does better than another, everything that differs between them is a possible reason. Extra
+logging alone cannot tell which: it shows what changed along with the result, not what caused it. The reason map therefore pairs every possible reason
+with a side run that makes only that change, and with a number to log that shows how it works, all decided
+before the runs. Which version will win need not be known.
+
+```bash
+python -m hypotrek.why why.json                # before: what could be concluded, and what to run
+python -m hypotrek.why why.json results.csv    # after: the conclusion for every reason
+```
+
+Both write the map as a page next to the plan. The plan's format is described at the top of
+[`why.py`](../src/hypotrek/why.py). The results are a table with the columns `run`, `seed`, the metric and
+the logged numbers, or folders that were recorded with `config={"run": "wide", "seed": 0}`.
+
+| Verdict | Meaning |
+|---|---|
+| supported | The change alone brought back at least two thirds of the difference, and its number moved as expected |
+| ruled out as the main reason | Its number moved, but the change alone brought back at most a third |
+| carries the difference, not shown how | The change alone was enough, but its number did not clearly move, or none was logged |
+| only a hint | No side run |
+| not settled | Anything else, such as too few seeds or a share in between |
+
+If the difference itself is no larger than luck would give with these seeds, no reason is judged. In a
+simulation with four seeds, a reason that carried nothing was called supported in at most 1% of cases, and a
+reason that carried everything was never ruled out. One that carried half was called one or the other in up to
+about 30%, so read those two verdicts as "most of it" and "little of it".
+
+## Explain a single training run
 
 After a disappointing run, the usual log (a loss and a score) often cannot say why it failed, and the
 only way to find out is to train again with more logging. HypoTrek records the signals that separate
@@ -7,7 +46,7 @@ that names a cause only when the recorded evidence supports it.
 
 It works on any PyTorch training script. The script does not have to run inside a HypoTrek lab.
 
-## 1. Add the recorder
+### 1. Add the recorder
 
 Install the branch or release that contains it, with PyTorch in the same environment as your script.
 
@@ -42,7 +81,7 @@ sparsely, and pauses sampling while that would take more than about 3% of the ru
 CPU, training was 1% to 2% slower for a recurrent and a convolutional network (11 and 23 ms per update),
 and 4% to 6% slower for a very small network (1.3 ms per update).
 
-## 2. Check before the long run
+### 2. Check before the long run
 
 Do a trial of a few hundred updates, then:
 
@@ -54,37 +93,7 @@ It lists the causes that this run could not tell apart afterwards, and the lines
 script that uses its own logging, name what it records instead:
 `hypotrek preflight --recorded train_loss,val_loss`.
 
-## Conclude why a result came out as it did
-
-The verdict above looks for faults in one run. Often nothing is broken, and the question is why one version
-did better than another, or why a model misses its target. Extra logging alone cannot answer that: it shows
-what changed along with the result, not what caused it. The reason map therefore pairs every possible reason
-with a side run that makes only that change, and with a number to log that shows how it works, all decided
-before the runs. Which version will win need not be known.
-
-```bash
-python -m hypotrek.why why.json            # before: what could be concluded, and what to run
-python -m hypotrek.why why.json results.csv   # after: the conclusion for every reason
-```
-
-Both write the map as a page next to the plan. The plan's format is described at the top of
-[`why.py`](../src/hypotrek/why.py). The results are a table with the columns `run`, `seed`, the metric and the logged numbers, or folders
-that were recorded with `config={"run": "wide", "seed": 0}`.
-
-| Verdict | Meaning |
-|---|---|
-| supported | The change alone brought back at least two thirds of the difference, and its number moved as expected |
-| ruled out as the main reason | Its number moved, but the change alone brought back at most a third |
-| carries the difference, not shown how | The change alone was enough, but its number did not clearly move, or none was logged |
-| only a hint | No side run |
-| not settled | Anything else, such as too few seeds or a share in between |
-
-If the difference itself is no larger than luck would give with these seeds, no reason is judged. In a
-simulation with four seeds, a reason that carried nothing was called supported in at most 1% of cases, and a
-reason that carried everything was never ruled out. One that carried half was called one or the other in up to
-about 30%, so read those two verdicts as "most of it" and "little of it".
-
-## Add this project's own risks, and draw the failure map
+### Add this project's own risks, and draw the failure map
 
 The general causes cannot know your data. Tell the recorder what could go wrong in this project, and
 which number would show it:
@@ -118,7 +127,7 @@ This writes `map.html`, a page that opens in any browser, and `map.canvas` for O
 you might see, what could cause it and what to log, in three states: an ordinary log, what this run
 records, and what is left after the run.
 
-## 3. Read the verdict
+### 3. Read the verdict
 
 ```bash
 hypotrek explain runs/gru-1

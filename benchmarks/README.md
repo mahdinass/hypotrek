@@ -8,6 +8,8 @@ of this runs in CI.
 
 | Benchmark | Version | What it asks | Result | Files |
 |---|---|---|---|---|
+| **Why benchmark** | unreleased | Can Claude Code say why a result came out as it did, with and without the plugin? | **Improvement by the rule set beforehand**: 18 of 18 reasons concluded with the plugin, 0 of 18 without, none wrong, similar cost. Small comparisons written by the plugin's author, one model. A first pilot gave 3 of 9 against 0 of 9 and led to changes | [full test](why_benchmark/results/full-test.md), [first pilot](why_benchmark/results/README.md), [protocol](why_benchmark/PROTOCOL.md) |
+| Reason map on a real project | unreleased | Why did input normalization help a deep SAC agent? 20 short runs | Its critics carry 83% of the gain; two other reasons ruled out | [results](why_rl/README.md), [protocol](why_rl/PROTOCOL.md) |
 | Agent benchmark | 0.2.0 | Does one agent do better research with HypoTrek than with an ordinary Python environment? 36 sessions, Claude Code and Codex, 3 tasks × 3 seeds | No detectable difference in external regret (pooled −0.17, 95% CI [−0.84, 0.43]); about 2× output tokens for Claude Code | [README](agent_benchmark/README.md), [protocol](agent_benchmark/PROTOCOL.md), [results](agent_benchmark/results/summary.md) |
 | GPU validation | 0.2.0 | Does PyTorch training work end to end on a GPU, reproducibly? | Passed on one NVIDIA RTX 2000 Ada after one bug was found and fixed; about $0.04 spent | [results](gpu_validation/RESULTS.md) |
 | Collaboration, Stage 1 | 0.3.0 | Does a real Claude Code + Codex study over A2A work end to end? | Yes, after it exposed a protocol gap that was fixed; a demonstration, not a comparison | [record](collab_benchmark/results/stage1/README.md) |
@@ -15,7 +17,7 @@ of this runs in CI.
 | Collaboration, Stage 3 | 0.3.0 | Pre-registered 2 × 2: one agent or a team of two, with or without HypoTrek. 32 cells, 107 agent sessions | No arm detectably better on any outcome; teams used about 5× the agent sessions; replication contradicted 6 of 24 verdicts | [protocol](collab_benchmark/PROTOCOL.md), [results](collab_benchmark/results/stage3.md), [tables](collab_benchmark/results/stage3/summary.md) |
 | Explanation benchmark | unreleased | Does `hypotrek explain` name the planted cause of a broken training run? | Round 1 missed its pass mark (5 of 9 right, 3 wrong). After corrections, round 2 on 22 new runs passed: 13 of 14 right, 1 undecided, none wrong. Written and judged by the same author | [results](explain_benchmark/results/README.md), [round 1](explain_benchmark/PROTOCOL.md), [round 2](explain_benchmark/PROTOCOL_ROUND2.md) |
 | Claude Code plugin benchmark | unreleased | Does the plugin make Claude Code better at getting a model to work? | Pilot only: no benefit shown. Claude Code solved 6 of 6 projects in both arms with 7 launches each; the plugin cost 45% more output tokens | [pilot](claude_benchmark/results/README.md), [protocol](claude_benchmark/PROTOCOL.md) |
-| Gap hunt | unreleased | Where does plain Claude Code go wrong in machine learning work? | Not run yet | [protocol](gap_hunt/PROTOCOL.md) |
+| Gap hunt | unreleased | Where does plain Claude Code go wrong in machine learning work? | Not run | [protocol](gap_hunt/PROTOCOL.md) |
 
 Raw agent transcripts are not published, because they can contain machine-specific paths and
 account details. The labs that produced the runs stayed on the machine that ran them; run ids in

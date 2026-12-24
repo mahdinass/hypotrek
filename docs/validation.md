@@ -1,15 +1,15 @@
 # Validation
 
-This page records what has been demonstrated with real executions, and what has not. The 0.3.0
-collaboration study comes first, then the 0.2.0 controlled benchmark and GPU validation, then the
+This page records what has been demonstrated with real executions, and what has not. The
+reason map comes first, then the 0.3.0 collaboration study, the 0.2.0 controlled benchmark and GPU validation, then the
 0.1.0 record.
 
 Two kinds of evidence are kept apart on this page:
 
 - **Comparative evidence** asks whether HypoTrek makes agents do better research than an ordinary
-  environment. Two pre-registered benchmarks (0.2.0 and 0.3.0) found **no detectable difference**
-  in model quality, and the HypoTrek arms often used more tokens. A practical advantage has not
-  been shown.
+  environment. For the lab, two pre-registered benchmarks (0.2.0 and 0.3.0) found **no detectable
+  difference** in model quality, and the HypoTrek arms often used more tokens. For the reason map, a small
+  test found a **clear difference** in one thing: being able to say why a result came out as it did.
 - **Functional verification** asks whether a capability works as specified when exercised for
   real: agents connecting over MCP, A2A delegation, governance rules, replication checks, GPU
   execution, evidence verification. These checks passed, except where a bug was found and fixed,
@@ -18,6 +18,21 @@ Two kinds of evidence are kept apart on this page:
 Every number below comes from a run that HypoTrek executed and scored; none was typed in by an
 agent. The labs themselves stayed on the machine that ran them, so the run ids are for traceability
 of this record rather than something you can open.
+
+## Reason map: Claude Code with and without the plugin (unreleased)
+
+Claude Code compared an old and a new training recipe, lost access to the data, and was then asked why the result
+came out as it did ([protocol](../benchmarks/why_benchmark/PROTOCOL.md)). An answer counted only when it was right and
+the session's own runs backed it up.
+
+- **Full test, 16 sessions on datasets that no session had seen:** 18 of 18 reasons concluded with the plugin, 0 of 18
+  without, no wrong conclusion in either arm, and similar numbers of runs and tokens. This met the rule set beforehand
+  ([results](../benchmarks/why_benchmark/results/full-test.md)).
+- **First pilot, 8 sessions:** 3 of 9 against 0 of 9. The plugin led to a map in only one of four sessions, and
+  was changed ([results](../benchmarks/why_benchmark/results/README.md)).
+- **Not shown:** how a change works inside the model, other models or agents, large or unclear comparisons, and tests
+  written by someone else. An earlier pilot on repairing broken projects found no benefit
+  ([results](../benchmarks/claude_benchmark/results/README.md)).
 
 ## Collaboration benchmark: one agent or a team, with and without HypoTrek (0.3.0)
 

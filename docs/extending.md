@@ -72,8 +72,8 @@ uv run python scripts/generate_tool_docs.py
 
 ## Future directions (not implemented)
 
-Active feature development is paused after 0.3.0, so this is a list of open directions, not a
-schedule. Contributions in these areas are welcome; please open an issue first.
+Current work is on the [reason map](explain-runs.md), not on the lab, so this is a list of open directions, not
+a schedule. Contributions in these areas are welcome; please open an issue first.
 
 Research questions:
 

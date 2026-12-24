@@ -4,9 +4,9 @@ Thank you for helping. HypoTrek aims to be infrastructure people can trust, so c
 matter more than feature count.
 
 **Project status.** HypoTrek is an experimental research project maintained by one person on a
-best-effort basis, and active feature development is paused after 0.3.0. Bug reports,
-reproducibility problems, research feedback and small, focused fixes are the most useful
-contributions. Larger features are unlikely to be merged without prior discussion in an issue.
+best-effort basis. Current work is on the reason map and the Claude Code plugin. The most useful contributions
+are comparisons where the map gave a wrong or useless answer, then bug reports, reproducibility
+problems and small, focused fixes. Larger features are unlikely to be merged without prior discussion in an issue.
 Reviews may take a while.
 
 ## Development setup

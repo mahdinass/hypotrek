@@ -1,7 +1,7 @@
 {
   "name": "hypotrek",
   "version": "0.4.0-dev",
-  "description": "Makes Claude Code record why a PyTorch training run works or fails, before the run starts, and read the verdict before it proposes the next one.",
+  "description": "Makes Claude Code plan model comparisons so that it can conclude why one version did better, not just which.",
   "author": { "name": "Mahdi", "url": "https://github.com/mahdinass" },
   "homepage": "https://github.com/mahdinass/hypotrek",
   "repository": "https://github.com/mahdinass/hypotrek",

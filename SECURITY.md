@@ -1,7 +1,7 @@
 # Security policy
 
-HypoTrek is experimental research software maintained by one person on a best-effort basis. Active
-feature development is paused, but security reports are still read and taken seriously.
+HypoTrek is experimental research software maintained by one person on a best-effort basis.
+Security reports are read and taken seriously.
 
 ## Supported versions
 
