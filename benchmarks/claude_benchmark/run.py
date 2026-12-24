@@ -44,18 +44,28 @@ def session(out: Path, name: str, seed: int, arm: str, model: str, minutes: int)
     env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
     task = TASKS[name]
     goal = GOALS[task["task"]]
-    command = ["claude", "-p", PROMPT.format(goal=goal), "--model", model, "--output-format", "stream-json"]
+    # The prompt goes in through standard input: Windows can start claude through a .cmd file, which cuts
+    # an argument at its first line break.
+    command = [shutil.which("claude") or "claude", "-p", "--model", model, "--output-format", "stream-json"]
     command += [
         "--verbose",
         "--no-session-persistence",
     ]
     command += ["--permission-mode", "dontAsk", "--allowedTools", "Bash,Read,Edit,Write,Glob,Grep,Skill"]
-    command += ["--disallowedTools", "WebSearch,WebFetch,Agent"]
+    command += ["--disallowedTools", "WebSearch,WebFetch,Agent,PowerShell"]
     command += ["--plugin-dir", str(out / "plugin")] if arm == "plugin" else []
     start = time.time()
     with open(folder / "transcript.jsonl", "w", encoding="utf-8") as f:
         try:
-            code = subprocess.run(command, cwd=work, env=env, stdout=f, timeout=60 * minutes).returncode
+            code = subprocess.run(
+                command,
+                cwd=work,
+                env=env,
+                stdout=f,
+                input=PROMPT.format(goal=goal),
+                encoding="utf-8",
+                timeout=60 * minutes,
+            ).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
     row = {"task": name, "seed": seed, "arm": arm, "model": model, "in_table": task["known"], "exit": code}

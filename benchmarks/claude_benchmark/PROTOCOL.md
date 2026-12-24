@@ -39,6 +39,17 @@ if, over those 24 sessions, it is at least as good on measures 1 and 4, and eith
 at least 3 more of the 12 projects or needs at least 25% fewer launches. The pilot sessions do not count
 towards that.
 
+## Changes before the first session (2026-12-24)
+
+- The plugin gained the failure map and now asks Claude to write 3 to 6 risks for the project. Its first
+  example was mixed temperature units, which is the fault in p1, and its advice on what to look at named
+  units and missing values, which are the faults in p1 and p2. Both were replaced by neutral wording. The
+  person who wrote that skill knew the six faults, so it is still not independent of them.
+- `docs/` describes the p1 fault as an example. Only `.claude-plugin`, `hooks`, `skills` and `src` are copied
+  for the sessions, so Claude does not see it there.
+- The prompt goes in through standard input, and PowerShell is off in both arms, so that Windows runs the
+  same commands through Git Bash.
+
 ## Known limits
 
 - The author of the plugin wrote the projects. HypoTrek alone, without Claude, was run on all six before

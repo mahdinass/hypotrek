@@ -44,18 +44,18 @@ risks that are specific to it, each with one number that would show it, and log 
 ```python
 risks=[
     {
-        "title": "Temperatures come in different units",
-        "seen_as": "gap",            # nan, wild, stuck, high, gap or too_good
-        "log": "temperature_gap",    # the name you pass to rec.log
-        "bad_when": "> 10",          # decide this before the run, never after
-        "test": "Compare the average temperature of the training and validation data.",
+        "title": "Some patients are in both training and validation",
+        "seen_as": "too_good",       # nan, wild, stuck, high, gap or too_good
+        "log": "patients_in_both",   # the name you pass to rec.log
+        "bad_when": "> 0",           # decide this before the run, never after
+        "test": "Split by patient and count the overlap.",
     },
 ]                                    # an argument of Recorder(...)
-rec.log(0, temperature_gap=abs(val_temp.mean() - train_temp.mean()))
+rec.log(0, patients_in_both=len(set(train_ids) & set(val_ids)))
 ```
 
-Look at the data first: units, missing values, how it was split, what the simplest forecast scores, and
-which group matters most. Read earlier verdicts for risks that came true. Do not list a risk you cannot
+Look at the data first: what each column holds, how it was collected and split, what the simplest forecast
+scores, and which group matters most. Read earlier verdicts for risks that came true. Do not list a risk you cannot
 measure; tell the user about it instead.
 
 ## 2. Before a long run: check for blind spots

@@ -3,7 +3,7 @@
 SessionStart: put this plugin's ``src`` on PYTHONPATH, so ``from hypotrek.recorder import Recorder``
 works in any environment that has PyTorch, with nothing to install.
 
-PreToolUse (Bash): the first time a session launches a PyTorch training script that records nothing,
+PreToolUse (Bash or PowerShell): the first time a session launches a PyTorch training script that records nothing,
 hold the command and say what to add. The same command passes the second time. A note after the run
 would come too late: by then the evidence is gone.
 
