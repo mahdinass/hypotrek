@@ -59,21 +59,23 @@ script that uses its own logging, name what it records instead:
 The verdict above looks for faults in one run. Often nothing is broken, and the question is why one version
 did better than another, or why a model misses its target. Extra logging alone cannot answer that: it shows
 what changed along with the result, not what caused it. The reason map therefore pairs every possible reason
-with a number to log and a side run that makes only that change, all decided before the runs.
+with a side run that makes only that change, and with a number to log that shows how it works, all decided
+before the runs. Which version will win need not be known.
 
 ```bash
 python -m hypotrek.why why.json            # before: what could be concluded, and what to run
-python -m hypotrek.why why.json runs/*     # after: the conclusion for every reason
+python -m hypotrek.why why.json results.csv   # after: the conclusion for every reason
 ```
 
 Both write the map as a page next to the plan. The plan's format is described at the top of
-[`why.py`](../src/hypotrek/why.py). Every run is recorded with `config={"run": "wide", "seed": 0}`.
+[`why.py`](../src/hypotrek/why.py). The results are a table with the columns `run`, `seed`, the metric and the logged numbers, or folders
+that were recorded with `config={"run": "wide", "seed": 0}`.
 
 | Verdict | Meaning |
 |---|---|
 | supported | The change alone brought back at least two thirds of the difference, and its number moved as expected |
 | ruled out as the main reason | Its number moved, but the change alone brought back at most a third |
-| helps, but not shown why | The change alone was enough, but its number did not clearly move |
+| carries the difference, not shown how | The change alone was enough, but its number did not clearly move, or none was logged |
 | only a hint | No side run |
 | not settled | Anything else, such as too few seeds or a share in between |
 

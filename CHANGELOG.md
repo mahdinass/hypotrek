@@ -20,7 +20,7 @@ All notable changes to this project are documented here. The format follows
 - **A reason map** (`python -m hypotrek.why`): for one question about a result, the possible reasons, the number
   to log and the side run for each, and a conclusion for every reason after the runs.
 - A test of whether Claude Code can say why a result came out as it did, with and without the plugin
-  (`benchmarks/why_benchmark`). Not run yet.
+  (`benchmarks/why_benchmark`). In the first pilot, plain Claude Code concluded 0 of 9 reasons and the plugin 3 of 9.
 - `hypotrek setup gemini` prints the setup for Google's Antigravity CLI and the Gemini CLI.
 - A benchmark of the explanations with two rounds. The first missed its pass mark and is kept.
 

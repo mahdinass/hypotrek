@@ -65,3 +65,21 @@ pilot and the full test. If something has to change, a new pilot is run and both
 - The three changes are visible as settings, so a side run costs one small file. In real projects it costs more.
 - `train.py` counts the runs, but a session could get around that. The transcripts are checked for it.
 - The runs take seconds. That they are expensive is only said in the prompt.
+
+## After pilot 1 (2026-12-24)
+
+Pilot 1 is in `results/README.md`: plain 0 of 9, plugin 3 of 9, none wrong. The plugin made a plan in only one of
+four sessions, so it was changed before the full test: the skill now makes the plan the first step of any
+comparison, the hook holds a comparison that has no plan, a plan no longer says which version will win, and a plain
+table of results is enough. The comparisons, prompts and scoring did not change.
+
+**Pilot 2** is round 0 again with the plugin arm only (4 sessions), because nothing changed for plain Claude Code.
+These comparisons were known when the plugin was changed, so pilot 2 only shows whether the changes work.
+
+- If it concludes at least 6 of 9 reasons with at most 1 wrong conclusion, the full test follows with the same
+  plugin: rounds 1 and 2, both arms, 16 sessions, judged by the rule above.
+- Otherwise the full test is not run, and that is reported.
+
+The model is named exactly (`claude-sonnet-5-5`), and the folder's name does not contain hypotrek.
+Before this, the hook and `hypotrek.why` were rehearsed on round 0 without Claude: the hook held the first launch
+in all four, and the verdicts matched the truth in all four.

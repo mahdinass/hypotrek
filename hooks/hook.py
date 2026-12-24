@@ -3,9 +3,10 @@
 SessionStart: put this plugin's ``src`` on PYTHONPATH, so ``from hypotrek.recorder import Recorder``
 works in any environment that has PyTorch, with nothing to install.
 
-PreToolUse (Bash or PowerShell): the first time a session launches a PyTorch training script that records nothing,
-hold the command and say what to add. The same command passes the second time. A note after the run
-would come too late: by then the evidence is gone.
+PreToolUse (Bash or PowerShell): the first time a session launches a PyTorch training script, hold the command
+if nothing would explain the result: no recorder, or several runs without a plan (why.json) for what will tell
+why they differ. Say what to add. The same command passes the second time. A note after the run would come
+too late: by then the evidence is gone.
 
 Set HYPOTREK_HOOK=off to switch the hold off.
 """
@@ -37,14 +38,28 @@ WRAPPERS = {
     "exec",
     "srun",
 }
+KEYWORDS = {"do", "then", "else", "{", "(", "!"}
+OWN = re.compile(r"(-m|from|import)\s+hypotrek\b")  # not a folder that happens to have the name
+SEVERAL = re.compile(r"\bfor\b|\bforeach\b|\bxargs\b|\bseeds?\b", re.I)
+MAX_PLANS = 300
 IMPORT = re.compile(r"^\s*(?:from\s+([.\w]+)\s+import\s+([\w, ]+)|import\s+([\w., ]+))", re.M)
 
 HELD = """HypoTrek held this command once. None of it ran: if it also edited files, make those edits \
-again first. {script} trains a PyTorch model, but nothing in it records \
-the signals that would explain a poor result, and they cannot be recovered after the run.
+again first. {script} trains a PyTorch model, and as it stands the result could not be explained afterwards.
 
-If the result matters or the run takes more than about a minute, add the recorder first (skill \
-hypotrek:explain-training has the details):
+"""
+
+COMPARISON = """If you are comparing versions, settings or methods: the next question will be why they differ, and \
+running only the versions themselves can never answer it, however many seeds. The runs that can answer it are \
+side runs, each making one of the changes alone. Planning them is part of the comparison, also when nobody asked for \
+them. Divide the runs you have between the versions and the side runs, at least 3 seeds each. Write the \
+plan now, as why.json in the project folder (skill hypotrek:explain-training, step 1):
+
+    python -m hypotrek.why why.json          # checks the plan and counts the runs
+
+"""
+
+RECORDER = """If it is a single run whose result matters, add the recorder (step 2 of the skill):
 
     from hypotrek.recorder import Recorder   # already importable in this session
     rec = Recorder("runs/<new-name>", goal={{"metric": "val_acc", "better": "higher", "target": 0.9, \
@@ -53,7 +68,9 @@ hypotrek:explain-training has the details):
     rec.log(step, train_loss=loss.item())    # in the loop; also val_loss and the goal's metric
     rec.finish()                             # prints the verdict
 
-For a quick smoke test, or if the user does not want this, run the same command again and it will go \
+"""
+
+AGAIN = """For a quick smoke test, or if the user does not want this, run the same command again and it will go \
 through."""
 
 
@@ -76,6 +93,8 @@ def scripts_in(command: str, cwd: Path) -> list[Path]:
         except ValueError:
             words = part.split()
         words = [w.strip("\"'") for w in words]
+        while words and words[0] in KEYWORDS:  # as in: for s in 0 1; do python train.py; done
+            words = words[1:]
         if words[:1] == ["cd"] and len(words) > 1:
             cwd = cwd / Path(words[1]).expanduser()
             continue
@@ -143,20 +162,49 @@ def source_of(script: Path, cwd: Path) -> str:
     return "\n".join(text)
 
 
-def trains_unrecorded(code: str) -> bool:
-    trains = "torch" in code and re.search(r"\.backward\(", code) and re.search(r"\.step\(", code)
-    return bool(trains) and "hypotrek" not in code
+def trains(code: str) -> bool:
+    return bool("torch" in code and re.search(r"\.backward\(", code) and re.search(r"\.step\(", code))
+
+
+def has_plan(folders: set[Path]) -> bool:
+    """Is there a plan for hypotrek.why beside the script or where the command runs?"""
+    seen = 0
+    for folder in folders:
+        for path in [*folder.glob("*.json"), *folder.glob("*/*.json")]:
+            seen += 1
+            if seen > MAX_PLANS:
+                return False
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore") if path.stat().st_size < 100_000 else ""
+            except OSError:
+                continue
+            if '"reasons"' in text and '"question"' in text:
+                return True
+    return False
+
+
+def advice(command: str, script: Path, launches: int, cwd: Path) -> str | None:
+    """What this launch lacks, if anything."""
+    code = source_of(script, cwd)
+    if not trains(code) or has_plan({cwd, script.parent}):
+        return None
+    several = launches > 1 or bool(SEVERAL.search(command))
+    if OWN.search(code):
+        return COMPARISON if several else None
+    return COMPARISON + RECORDER
 
 
 def before_command(event: dict) -> dict | None:
     if os.environ.get("HYPOTREK_HOOK", "").lower() == "off":
         return None
     command = (event.get("tool_input") or {}).get("command") or ""
-    if "hypotrek" in command.lower():
+    if OWN.search(command):
         return None  # the command itself adds the recorder, or belongs to HypoTrek
     cwd = Path(event.get("cwd") or os.getcwd())
-    for script in scripts_in(command, cwd):
-        if not trains_unrecorded(source_of(script, cwd)):
+    scripts = scripts_in(command, cwd)
+    for script in dict.fromkeys(scripts):
+        missing = advice(command, script, len(scripts), cwd)
+        if missing is None:
             continue
         key = hashlib.sha256(f"{event.get('session_id')}|{script}".encode()).hexdigest()[:24]
         mark = Path(tempfile.gettempdir()) / "hypotrek-hook" / key
@@ -168,7 +216,7 @@ def before_command(event: dict) -> dict | None:
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
-                "permissionDecisionReason": HELD.format(script=script.name),
+                "permissionDecisionReason": (HELD + missing + AGAIN).format(script=script.name),
             }
         }
     return None

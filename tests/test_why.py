@@ -17,7 +17,7 @@ def plan(**changes):
         {"title": "B", "log": "sig_b", "expect": "lower", "run": "only_b", "change": "Only B"},
         {"title": "C", "log": "sig_c", "expect": "higher"},
     ]
-    base = {"question": "Why?", "metric": "acc", "worse": "old", "best": "new", "seeds": SEEDS}
+    base = {"question": "Why?", "metric": "acc", "base": "old", "against": "new", "seeds": SEEDS}
     return base | {"reasons": reasons} | changes
 
 
@@ -46,7 +46,8 @@ def statuses(result):
 def test_side_runs_settle_reasons_and_a_log_alone_is_a_hint(tmp_path):
     result = conclude(plan(), runs(tmp_path))
     assert statuses(result) == {"A": SUPPORTED, "B": RULED_OUT, "C": HINT}
-    assert result["conclusion"] == "Supported: A. Ruled out as the main reason: B."
+    assert result["conclusion"].startswith("new is better than old by 0.198.")
+    assert result["conclusion"].endswith("Supported: A. Ruled out as the main reason: B.")
 
 
 def test_a_change_that_helps_without_moving_its_signal_is_not_a_reason(tmp_path):
@@ -64,7 +65,7 @@ def test_no_real_difference_means_nothing_to_explain(tmp_path):
 
 
 def test_a_bad_result_can_be_explained_against_the_score_hoped_for(tmp_path):
-    result = conclude(plan(best=0.9), [d for d in runs(tmp_path) if not d.name.startswith("new")])
+    result = conclude(plan(against=0.9), [d for d in runs(tmp_path) if not d.name.startswith("new")])
     assert statuses(result) == {"A": SUPPORTED, "B": RULED_OUT, "C": HINT}
 
 
@@ -88,12 +89,13 @@ def test_missing_runs_are_named_and_not_guessed(tmp_path):
     "bad",
     [
         {"seeds": [1, 2]},
-        {"best": "old"},
+        {"against": "old"},
         {"reasons": []},
         {"better": "up"},
         {"question": ""},
-        {"best": True},
+        {"against": True},
         {"reasons": [{"title": "A", "log": "x", "expect": "higher", "run": "old", "change": "c"}]},
+        {"reasons": [{"title": "A"}]},
         {"reasons": [{"title": "A", "log": "x", "expect": "more"}]},
     ],
 )
@@ -123,7 +125,7 @@ def test_works_with_the_recorder_and_the_example_in_the_guide(tmp_path):
     from hypotrek.recorder import Recorder
 
     text = why.__doc__
-    example = json.loads(text[text.index("    {") : text.index("``best``")])
+    example = json.loads(text[text.index("    {") : text.index("``base``")])
     folders = []
     for name, error, step in (("wide", 3.0, 0.3), ("narrow", 1.0, 0.1), ("wide_small_steps", 1.1, 0.1)):
         for seed in example["seeds"]:
@@ -132,3 +134,45 @@ def test_works_with_the_recorder_and_the_example_in_the_guide(tmp_path):
             rec.log(1, val_error=error + seed / 100, step_size=step)
             rec.finish()
     assert [r["status"] for r in conclude(example, folders)["reasons"]] == [SUPPORTED]
+
+
+def test_the_winner_need_not_be_known_beforehand(tmp_path):
+    result = conclude(plan(), runs(tmp_path, new=0.5, only_a=0.52, only_b=0.69))
+    assert statuses(result)["A"] == SUPPORTED and statuses(result)["B"] == RULED_OUT
+    assert result["conclusion"].startswith("new is worse than old by")
+
+
+def test_earlier_plans_still_work(tmp_path):
+    old = plan(worse="old", best="new")
+    del old["base"], old["against"]
+    assert statuses(conclude(old, runs(tmp_path)))["A"] == SUPPORTED
+
+
+@pytest.mark.parametrize("kind", ["csv", "jsonl"])
+def test_a_plain_table_and_no_signal_are_enough_to_say_which_change(tmp_path, kind):
+    reasons = [{"title": n, "run": n, "change": f"Only {n}"} for n in ("a", "b")]
+    rows = [
+        {"run": n, "seed": s, "acc": round(y + s / 1000, 4), "note": "x"}
+        for n, y in (("old", 0.7), ("new", 0.9), ("a", 0.89), ("b", 0.7))
+        for s in SEEDS
+    ]
+    table = tmp_path / f"results.{kind}"
+    if kind == "csv":
+        lines = ["run,seed,acc,note"] + [",".join(map(str, r.values())) for r in rows]
+    else:
+        lines = [json.dumps(r) for r in rows]
+    table.write_text("\n".join(lines))
+    assert statuses(conclude(plan(reasons=reasons), [table])) == {"a": UNCLEAR, "b": RULED_OUT}
+    assert "how it works is not shown: a" in conclude(plan(reasons=reasons), [table])["conclusion"]
+
+
+def test_an_unusable_table_is_explained(tmp_path):
+    (tmp_path / "r.csv").write_text("name,acc\nold,1\n")
+    with pytest.raises(HypoTrekError, match="run and seed"):
+        conclude(plan(), [tmp_path / "r.csv"])
+
+
+def test_when_no_change_does_it_alone_that_is_said(tmp_path):
+    result = conclude(plan(reasons=plan()["reasons"][:2]), runs(tmp_path, only_a=0.71))
+    assert set(statuses(result).values()) == {RULED_OUT}
+    assert "No change in the map does it alone" in result["conclusion"]

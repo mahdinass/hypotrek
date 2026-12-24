@@ -3,28 +3,34 @@
 A result (one version scores better than another, or a model misses its target) has several possible
 reasons. Logging alone shows which signals changed along with the result, which is a hint and not a
 reason. A reason can be concluded when its own change was also run by itself, beside the others. So the
-plan names, for every reason, the number to log and the side run that would settle it:
+plan names, for every reason, the side run that would settle it, and a number to log that shows how it works:
 
     {
-      "question": "Why does the wide network forecast worse than the narrow one?",
+      "question": "Why do the wide and the narrow network differ?",
       "metric": "val_error", "better": "lower", "use": "last",
-      "worse": "wide", "best": "narrow", "seeds": [0, 1, 2, 3],
+      "base": "wide", "against": "narrow", "seeds": [0, 1, 2, 3],
       "reasons": [
         {"title": "The wide network takes too large steps",
-         "log": "step_size", "expect": "lower",
-         "run": "wide_small_steps", "change": "The wide network with a lower learning rate"}
+         "run": "wide_small_steps", "change": "The wide network with a lower learning rate",
+         "log": "step_size", "expect": "lower"}
       ]
     }
 
-``best`` is the version that did well, or a number: the score that was hoped for. Every run is recorded
-with ``Recorder(..., config={"run": "wide", "seed": 0})``. An optional ``"setup"`` says what was run, for the reader.
+``base`` is the version that every side run starts from. ``against`` is the other version, or a number: the
+score that was hoped for. Which of them does better need not be known. ``log`` and ``expect`` may be left out;
+then the plan can show which change matters, but not how. ``"setup"`` may say what was run, for the reader.
 
-    python -m hypotrek.why plan.json              # before: what could be concluded, and what to run
-    python -m hypotrek.why plan.json runs/*       # after: the conclusion for every reason
+    python -m hypotrek.why why.json                # before: what could be concluded, and what to run
+    python -m hypotrek.why why.json results.csv    # after: the conclusion for every reason
+
+The results are a .csv or .jsonl table with the columns run, seed, the metric and the logged numbers (one row
+per run, or one per evaluation), or folders recorded with ``Recorder(..., config={"run": "wide", "seed": 0})``.
 """
 
 from __future__ import annotations
 
+import contextlib
+import csv
 import json
 import math
 import statistics
@@ -35,24 +41,27 @@ from hypotrek.causes import fmt, number
 from hypotrek.errors import HypoTrekError
 
 SUPPORTED = "supported"
-UNCLEAR = "helps, but not shown why"
+UNCLEAR = "carries the difference, not shown how"
 RULED_OUT = "ruled out as the main reason"
 NOT_SETTLED = "not settled"
 HINT = "only a hint"
 
 MOST, LITTLE = 2 / 3, 1 / 3  # share of the difference that a side run must, or must not, bring back
-# One-sided 5% points of Student's t by degrees of freedom; between entries the stricter one is used.
+# 5% points of Student's t by degrees of freedom; between entries the stricter one is used. Two-sided for the
+# difference itself, whose direction is not known beforehand, one-sided for what follows from a reason.
 T95 = {1: 6.314, 2: 2.920, 3: 2.353, 4: 2.132, 5: 2.015, 6: 1.943, 7: 1.895, 8: 1.860, 9: 1.833, 10: 1.812}
 T95 |= {15: 1.753, 20: 1.725, 30: 1.697}
+T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228}
+T975 |= {15: 2.131, 20: 2.086, 30: 2.042}
 
-REASON = {
-    "title": "A possible reason for the result, in one sentence",
-    "log": "The number that should change if this is the reason, logged with rec.log(step, name=value)",
-    "expect": "higher or lower: how that number should differ from the worse version",
-}
+TITLE = "A possible reason for the result, in one sentence"
 SIDE_RUN = {
-    "run": "Name of the side run that makes only this change to the worse version",
+    "run": "Name of the side run that makes only this change to the base version",
     "change": "What that side run changes, in one sentence",
+}
+SIGNAL = {
+    "log": "A number that should change if this is the reason",
+    "expect": "higher or lower: how that number should differ from the base version",
 }
 
 
@@ -67,12 +76,13 @@ def check_plan(plan: dict[str, Any]) -> dict[str, Any]:
         return isinstance(x, str) and bool(x.strip())
 
     need(isinstance(plan, dict), "A plan is a JSON object. See the top of hypotrek/why.py for an example.")
-    for key in ("question", "metric", "worse"):
+    plan = {{"worse": "base", "best": "against"}.get(k, k): v for k, v in plan.items()}  # earlier names
+    for key in ("question", "metric", "base"):
         need(text(plan.get(key)), f"The plan needs {key!r}, a text.")
-    best = plan.get("best")
-    is_number = isinstance(best, int | float) and not isinstance(best, bool) and math.isfinite(best)
-    need(text(best) or is_number, "'best' is the version that did well, or the score that was hoped for.")
-    need(best != plan["worse"], "'best' and 'worse' must be different versions.")
+    other = plan.get("against")
+    is_number = isinstance(other, int | float) and not isinstance(other, bool) and math.isfinite(other)
+    need(text(other) or is_number, "'against' is the other version, or the score that was hoped for.")
+    need(other != plan["base"], "'base' and 'against' must be different versions.")
     out = {"better": "higher", "use": "last", **plan}
     need(out["better"] in ("higher", "lower"), "'better' must be higher or lower.")
     need(out["use"] in ("last", "mean", "best"), "'use' must be last, mean or best.")
@@ -83,12 +93,17 @@ def check_plan(plan: dict[str, Any]) -> dict[str, Any]:
     )
     reasons = out.get("reasons")
     need(isinstance(reasons, list) and reasons, "The plan needs 'reasons', at least one.")
-    taken = {plan["worse"], best}
+    taken = {plan["base"], other}
     for i, r in enumerate(reasons, 1):  # type: ignore[arg-type]
-        missing = [k for k in REASON if not text(r.get(k))]
-        need(not missing, f"Reason {i} needs {', '.join(missing)}. A reason has: {REASON}.")
-        need(r["expect"] in ("higher", "lower"), f"Reason {i}: 'expect' must be higher or lower.")
-        if r.get("run") is not None:
+        need(isinstance(r, dict) and text(r.get("title")), f"Reason {i} needs 'title': {TITLE}.")
+        need(
+            "run" in r or "log" in r,
+            f"Reason {i} needs a side run ({SIDE_RUN}) or a number to log ({SIGNAL}).",
+        )
+        if "log" in r:
+            need(text(r["log"]), f"Reason {i}: 'log' is the name of a number.")
+            need(r.get("expect") in ("higher", "lower"), f"Reason {i}: 'expect' must be higher or lower.")
+        if "run" in r:
             need(all(text(r.get(k)) for k in SIDE_RUN), f"Reason {i}: a side run has: {SIDE_RUN}.")
             need(r["run"] not in taken, f"Reason {i}: the side run {r['run']!r} is already used.")
             taken.add(r["run"])
@@ -96,72 +111,108 @@ def check_plan(plan: dict[str, Any]) -> dict[str, Any]:
 
 
 def runs_needed(plan: dict[str, Any]) -> list[str]:
-    names = [plan["worse"], *([plan["best"]] if isinstance(plan["best"], str) else [])]
+    names = [plan["base"], *([plan["against"]] if isinstance(plan["against"], str) else [])]
     return names + [r["run"] for r in plan["reasons"] if r.get("run")]
 
 
 # ------------------------------------------------------------------------------------------------ after
-def _clear(diffs: list[float]) -> bool:
+def _clear(diffs: list[float], table: dict[int, float] = T95) -> bool:
     """Is the mean of these paired differences above zero by more than luck would give?"""
     if len(diffs) < 3:
         return False
     mean, sd = statistics.fmean(diffs), statistics.stdev(diffs)
     if sd == 0:
         return mean > 0
-    limit = T95[max(k for k in T95 if k <= len(diffs) - 1)]
+    limit = table[max(k for k in table if k <= len(diffs) - 1)]
     return mean / (sd / math.sqrt(len(diffs))) > limit
 
 
-def _series(run: str | Path) -> tuple[dict[str, Any], dict[str, list[float]]]:
+Run = tuple[str, Any, Any, dict[str, list[float]]]  # where from, version, seed, every number over time
+
+
+def _table(path: Path) -> list[Run]:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+        if path.suffix.lower() == ".csv":
+            rows: list[dict[str, Any]] = list(csv.DictReader(text.splitlines()))
+        else:
+            rows = [json.loads(x) for x in text.splitlines() if x.strip()]
+    except (OSError, ValueError) as e:
+        raise HypoTrekError(f"Cannot read the results {path}: {e}") from e
+    runs: dict[tuple[Any, Any], dict[str, list[float]]] = {}
+    for row in rows:
+        if not isinstance(row, dict) or "run" not in row or "seed" not in row:
+            raise HypoTrekError(f"{path.name} needs the columns run and seed in every row.")
+        seed = row["seed"]
+        if isinstance(seed, str) and seed.strip().lstrip("-").isdigit():
+            seed = int(seed)
+        numbers = runs.setdefault((row["run"], seed), {})
+        for k, x in row.items():
+            if k in ("run", "seed") or x is None or x == "" or isinstance(x, dict | list | bool):
+                continue
+            with contextlib.suppress(ValueError):
+                numbers.setdefault(k, []).append(float(x))
+    return [(f"{name}, seed {seed}", name, seed, y) for (name, seed), y in runs.items()]
+
+
+def _read(paths: list[str | Path]) -> list[Run]:
     from hypotrek.explain import load
 
-    v = load(run)
-    return v.run, {k: [y for _, y in points] for k, points in v.metrics.items()}
+    out: list[Run] = []
+    for path in map(Path, paths):
+        if path.suffix.lower() in (".csv", ".jsonl"):
+            out += _table(path)
+        else:
+            v = load(path)
+            config = v.run.get("config") or {}
+            numbers = {k: [y for _, y in points] for k, points in v.metrics.items()}
+            out.append((path.name, config.get("run"), config.get("seed"), numbers))
+    return out
 
 
 def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
-    """Judge every reason in the plan. ``runs`` are folders written by the recorder."""
+    """Judge every reason in the plan. ``runs`` are result tables, or folders written by the recorder."""
     plan = check_plan(plan)
-    sign = 1 if plan["better"] == "higher" else -1
-    pick = {"last": lambda y: y[-1], "mean": statistics.fmean, "best": max if sign > 0 else min}[plan["use"]]
+    pick = {
+        "last": lambda y: y[-1],
+        "mean": statistics.fmean,
+        "best": max if plan["better"] == "higher" else min,
+    }[plan["use"]]
+    logs = [r["log"] for r in plan["reasons"] if "log" in r]
     score: dict[str, dict[Any, float]] = {}
     signal: dict[str, dict[Any, dict[str, float]]] = {}
     problems = []
-    for folder in runs:
-        info, metrics = _series(folder)
-        config = info.get("config") or {}
-        name, seed = config.get("run"), config.get("seed")
+    for source, name, seed, numbers in _read(runs):
         if name not in runs_needed(plan) or seed not in plan["seeds"]:
-            problems.append(f"{Path(folder).name} is not in the plan and was left out")
+            problems.append(f"{source} is not in the plan and was left out")
             continue
         if seed in score.get(name, {}):
             raise HypoTrekError(f"Two recorded runs for {name}, seed {seed}. Say which one counts.")
-        y = metrics.get(plan["metric"])
+        y = numbers.get(plan["metric"])
         if not y or not math.isfinite(pick(y)):
-            problems.append(f"{Path(folder).name} has no usable {plan['metric']}")
+            problems.append(f"{source} has no usable {plan['metric']}")
             continue
         score.setdefault(name, {})[seed] = pick(y)
-        signal.setdefault(name, {})[seed] = {
-            r["log"]: statistics.fmean(metrics[r["log"]]) for r in plan["reasons"] if metrics.get(r["log"])
-        }
+        signal.setdefault(name, {})[seed] = {k: statistics.fmean(numbers[k]) for k in logs if numbers.get(k)}
     for name in runs_needed(plan):
         gone = [s for s in plan["seeds"] if s not in score.get(name, {})]
         if gone:
             problems.append(f"no result for {name}, seed {', '.join(map(str, gone))}")
 
-    worse, best = plan["worse"], plan["best"]
-    base = score.get(worse, {})
-    top = score.get(best, {}) if isinstance(best, str) else dict.fromkeys(base, float(best))
+    base, against = score.get(plan["base"], {}), plan["against"]
+    top = score.get(against, {}) if isinstance(against, str) else dict.fromkeys(base, float(against))
+    gap = [top[s] - base[s] for s in plan["seeds"] if s in top and s in base]
+    sign = 1 if not gap or statistics.fmean(gap) >= 0 else -1  # which one is higher is found, not assumed
 
     def apart(a: dict[Any, float], b: dict[Any, float]) -> list[float]:
         return [sign * (a[s] - b[s]) for s in plan["seeds"] if s in a and s in b]
 
-    gap = apart(top, base)
-    real = _clear(gap)
+    real = _clear(apart(top, base), T975)
     out: dict[str, Any] = {
         "question": plan["question"],
         "setup": plan.get("setup", ""),
         "difference_is_real": real,
+        "difference": _difference(plan, sign, statistics.fmean(gap)) if real else "",
         "scores": {
             n: {str(s): number(x) for s, x in v.items()} for n in runs_needed(plan) if (v := score.get(n))
         },
@@ -172,14 +223,14 @@ def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
         out["reasons"].append({**r, **_judge(r, real)})  # filled in below
         found = out["reasons"][-1]
         arm = r.get("run")
-        other = arm or (best if isinstance(best, str) else None)
+        other = arm or (against if isinstance(against, str) else None)
         moved = None
-        if other:
+        if other and "log" in r:
             pairs = [
-                (signal[other][s][r["log"]], signal[worse][s][r["log"]])
+                (signal[other][s][r["log"]], signal[plan["base"]][s][r["log"]])
                 for s in plan["seeds"]
                 if r["log"] in signal.get(other, {}).get(s, {})
-                and r["log"] in signal.get(worse, {}).get(s, {})
+                and r["log"] in signal.get(plan["base"], {}).get(s, {})
             ]
             if pairs:
                 way = 1 if r["expect"] == "higher" else -1
@@ -196,11 +247,18 @@ def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
         found["share"] = number(share)
         if share >= MOST and _clear(gained):
             found["status"] = SUPPORTED if moved else UNCLEAR
-        elif share <= LITTLE and _clear(lacking) and moved:
+        elif share <= LITTLE and _clear(lacking) and (moved or "log" not in r):
             found["status"] = RULED_OUT
         found["because"] = _because(found, moved)
     out["conclusion"] = _conclusion(out)
     return out
+
+
+def _difference(plan: dict[str, Any], sign: int, gap: float) -> str:
+    """Which version did better, in words."""
+    ahead = (sign > 0) == (plan["better"] == "higher")
+    against = plan["against"] if isinstance(plan["against"], str) else "the score hoped for"
+    return f"{against} is {'better' if ahead else 'worse'} than {plan['base']} by {fmt(abs(gap))}."
 
 
 def _judge(r: dict[str, Any], real: bool) -> dict[str, Any]:
@@ -219,7 +277,9 @@ def _judge(r: dict[str, Any], real: bool) -> dict[str, Any]:
 def _because(r: dict[str, Any], moved: bool | None) -> str:
     share = f"This change alone gave {100 * r['share']:.0f}% of the difference"
     s = r.get("signal")
-    if s is None:
+    if "log" not in r:
+        seen = "no number was planned that would show how"
+    elif s is None:
         seen = f"{r['log']} was not recorded"
     else:
         verb = "changed as expected" if moved else "did not clearly change as expected"
@@ -237,9 +297,12 @@ def _conclusion(out: dict[str, Any]) -> str:
     if by[SUPPORTED]:
         text = "Supported: " + "; ".join(by[SUPPORTED]) + "."
     elif by[UNCLEAR]:
-        text = "A change that helps was found, but not why it helps: " + "; ".join(by[UNCLEAR]) + "."
+        text = "One change carries most of it, but how it works is not shown: " + "; ".join(by[UNCLEAR]) + "."
+    elif len(by[RULED_OUT]) == len(out["reasons"]):
+        text = "No change in the map does it alone: it takes several together, or something the map does not name."
     else:
         text = "The difference is real, but none of the reasons in the map is shown to carry it."
+    text = f"{out['difference']} {text}"
     return text + (f" Ruled out as the main reason: {'; '.join(by[RULED_OUT])}." if by[RULED_OUT] else "")
 
 
@@ -248,7 +311,9 @@ def before(plan: dict[str, Any]) -> str:
     plan = check_plan(plan)
     lines = [f"# {plan['question']}", ""]
     for r in plan["reasons"]:
-        lines += [f"- **{r['title']}**", f"  - Log `{r['log']}`. If true, it is {r['expect']}."]
+        lines.append(f"- **{r['title']}**")
+        if "log" in r:
+            lines.append(f"  - Log `{r['log']}`. If true, it is {r['expect']}.")
         if r.get("run"):
             lines.append(f"  - Side run `{r['run']}`: {r['change']}. Can be concluded.")
         else:
@@ -283,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p = argparse.ArgumentParser(prog="python -m hypotrek.why", description="Why did we get this result?")
     p.add_argument("plan", help="The plan, a JSON file written before the runs")
-    p.add_argument("runs", nargs="*", help="Folders of the recorded runs")
+    p.add_argument("runs", nargs="*", help="A .csv or .jsonl table of results, or recorded run folders")
     args = p.parse_args(argv)
     path = Path(args.plan)
     try:

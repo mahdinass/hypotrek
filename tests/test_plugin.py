@@ -49,7 +49,8 @@ def launch(tmp_path: Path):
         answer = out["hookSpecificOutput"]
         assert (
             answer["permissionDecision"] == "deny"
-            and "hypotrek.recorder" in answer["permissionDecisionReason"]
+            and "why.json" in answer["permissionDecisionReason"]
+            and "{" not in answer["permissionDecisionReason"].replace('goal={"metric"', "")
         )
         return True
 
@@ -73,6 +74,10 @@ def test_unrecorded_training_is_held_once_per_session(launch, tmp_path: Path) ->
         "torchrun --nproc_per_node 2 exp/train.py",
         "nohup python3.12 exp/train.py | tee out.log",
         "mkdir -p out; python exp/train.py",
+        "for s in 0 1 2; do python exp/train.py --seed $s; done",
+        "for r in old new; do\n  for s in 0 1; do\n    python exp/train.py $r $s\n  done\ndone",
+        "if true; then python exp/train.py; fi",
+        "cd exp && python train.py --out /home/me/hypotrek-why/out",
     ],
 )
 def test_the_ways_to_launch_a_script(launch, tmp_path: Path, command: str) -> None:
@@ -141,3 +146,16 @@ def test_a_command_that_adds_the_recorder_passes(launch, tmp_path: Path) -> None
     (tmp_path / "train.py").write_text(LOOP)
     assert not launch("sed -i '1i from hypotrek.recorder import Recorder' train.py && python train.py")
     assert launch("python train.py")
+
+
+def test_several_recorded_runs_need_a_plan(launch, tmp_path: Path) -> None:
+    (tmp_path / "train.py").write_text("from hypotrek.recorder import Recorder\n" + LOOP)
+    assert not launch("python train.py --recipe old")
+    assert launch("for s in 0 1; do python train.py --recipe old --seed $s; done")
+    assert launch("python train.py old && python train.py new", session="another")
+
+
+def test_a_plan_beside_the_script_lets_it_pass(launch, tmp_path: Path) -> None:
+    (tmp_path / "train.py").write_text(LOOP)
+    (tmp_path / "why.json").write_text('{"question": "Why?", "reasons": []}')
+    assert not launch("for s in 0 1; do python train.py --seed $s; done")

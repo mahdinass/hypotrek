@@ -1,14 +1,65 @@
 ---
 name: explain-training
-description: Use when writing, launching, tuning or debugging a PyTorch training script, before any run that takes more than about a minute, and whenever a trained model does worse than hoped or the user asks why. Adds the tracking that explains a poor result, then reads the verdict before the next change.
+description: Use before any PyTorch training run of more than about a minute, before comparing versions, settings or methods (a new recipe against an old one, an ablation, a tuning round), and whenever a model does worse than hoped or the user asks why. Plans the runs and the tracking that let you conclude why a result came out as it did, then reads the verdict.
 ---
 
-# Training runs that can explain themselves
+# Results that can be explained
 
-An ordinary log (a loss and a score) rarely says why a model failed, and the missing measurements
-cannot be recovered afterwards. So record first, train second, and change the model only on evidence.
+After any result comes the question why. An ordinary log rarely answers it, and what was not run or measured
+cannot be recovered afterwards. So plan first, train second, and change the model only on evidence.
 
-## 1. Before the run: add the recorder
+- **Comparing versions, settings or methods?** Do step 1. If the runs already log their scores, that is enough
+  and step 2 is optional.
+- **A single model?** Start at step 2.
+
+## 1. Before a comparison: plan how you will know why
+
+Running the old version and the new one shows *which* is better, never *why*, however many seeds. To conclude why,
+every change must also be run alone. This belongs to the comparison even when the user only asked which is better:
+they will ask why next, and by then it may be too late. So do it without asking when it fits in the runs you
+have. Divide those runs: a few seeds of each version and each side run tell more than many seeds of two versions.
+
+Write `why.json` in the project folder before the first run:
+
+```json
+{
+  "question": "Why do the wide and the narrow network differ?",
+  "metric": "val_error", "better": "lower", "use": "last",
+  "base": "wide", "against": "narrow", "seeds": [0, 1, 2, 3],
+  "reasons": [
+    {"title": "The wide network takes too large steps",
+     "run": "wide_small_steps", "change": "The wide network with a lower learning rate",
+     "log": "step_size", "expect": "lower"}
+  ]
+}
+```
+
+- `base` is the version that the side runs start from, `against` the other one. You need not know which will win.
+  For one disappointing model, `against` is the score that was hoped for, and each side run repairs one suspect.
+- Several changes at once: one reason and one side run for each, including the changes you think are harmless.
+  One change: split it into its parts, such as which network, layer or input it acts through.
+- `log` and `expect` name a number that shows *how* the change works. Leave both out if nothing fits, and then the
+  plan can only show *which* change matters. Never use the score itself.
+- `use` says how a run is scored: its `last`, `mean` or `best` value of the metric.
+- Use the same seeds for every version, at least 3.
+
+`python -m hypotrek.why why.json` checks the plan, counts the runs and draws the map. If they are too many, make them
+shorter, or drop the side runs that matter least and tell the user what can then not be concluded. Do not go
+under 3 seeds.
+
+Put the results in a table, `results.csv`, with the columns `run`, `seed`, the metric and the logged numbers, or
+record every run with `config={"run": "wide_small_steps", "seed": 0}` (step 2). Then:
+
+```bash
+python -m hypotrek.why why.json results.csv
+```
+
+Report its words as they are: *supported*, *carries the difference, not shown how*, *ruled out as the main reason*,
+*not settled* or *only a hint*. Never turn a hint into a reason, change the plan after seeing a result, or leave out a
+run. If nothing is supported, it may take several changes together, or a reason that the map does not name: say so.
+Put the conclusion in your report, also when nobody asked for it.
+
+## 2. Before a single run: add the recorder
 
 ```python
 from hypotrek.recorder import Recorder
@@ -59,39 +110,10 @@ scores, and which group matters most. A fault that you already found and repaire
 still go wrong. Read earlier verdicts for risks that came true. Do not list a risk you cannot
 measure; tell the user about it instead.
 
-### When the question is "why", plan the side runs too
+Edit first and launch in a separate command. HypoTrek can hold the launch of a training that could not be
+explained, and then no part of that command has run.
 
-Use this before any comparison (with and without a change, small and large, two methods), and when a model does
-worse than hoped and you have candidate reasons. Signals that change along with a result are hints. To conclude,
-each reason needs its own change run by itself. Write the plan before the first run:
-
-```json
-{
-  "question": "Why does the wide network forecast worse than the narrow one?",
-  "metric": "val_error", "better": "lower", "use": "last",
-  "worse": "wide", "best": "narrow", "seeds": [0, 1, 2, 3],
-  "reasons": [
-    {"title": "The wide network takes too large steps",
-     "log": "step_size", "expect": "lower",
-     "run": "wide_small_steps", "change": "The wide network with a lower learning rate"}
-  ]
-}
-```
-
-- `best` is the version that did well. For one disappointing model, give the score that was hoped for instead, and
-  let each side run repair one suspected cause.
-- `use` says how a run is scored: its `last`, `mean` or `best` value of the metric.
-- Name rival reasons, including the one you do not believe. Split a change into its parts: which network, which
-  layer, which input. Each `log` must show that the side run did its job, so do not log the score again.
-- Give every run `config={"run": "wide_small_steps", "seed": 0}`, and log every reason's number in every run.
-- `python -m hypotrek.why why.json` says what could be concluded and draws the map. Tell the user how many runs it
-  takes and roughly how long. If that is too much, use shorter runs or fewer reasons, not fewer than 3 seeds, and
-  say which reasons can then only become hints.
-
-Edit first and launch in a separate command. HypoTrek can hold the launch of a script that records
-nothing, and then no part of that command has run.
-
-## 2. Before a long run: check for blind spots
+## 3. Before a long run: check for blind spots
 
 Do a trial of a few hundred updates into its own folder, then:
 
@@ -103,7 +125,7 @@ Add what it asks for before starting the long run. `python -m hypotrek.explain -
 could go wrong and what is logged to find it, as `map.html` and as `map.canvas` for Obsidian. Offer it to
 the user when they want to see the plan, or after a run to see what is left.
 
-## 3. After the run: read the verdict before changing anything
+## 4. After the run: read the verdict before changing anything
 
 `finish()` prints it. For all the evidence, read `runs/<name>/verdict.md`, or run
 `python -m hypotrek.explain runs/<name>`.
@@ -114,13 +136,9 @@ the user when they want to see the plan, or after a run to see what is left.
 - **unknown**: the reason is outside what HypoTrek knows. Say so, and investigate the data and the code.
 - **worked**, with a warning: tell the user about the bug anyway.
 
-With a plan: `python -m hypotrek.why why.json runs/*`. Report its words as they are: *supported*, *ruled out as the
-main reason*, *not settled* or *only a hint*. Never turn a hint into a reason, never change the plan after seeing
-a result, and never leave out a run. If nothing is supported, the reason is one that the map does not name: say so.
-
 A verdict is about signals, not code. Compare it with the script: if they disagree, say so.
 
-## 4. Before proposing the next run: do not repeat a failure
+## 5. Before proposing the next run: do not repeat a failure
 
 Read the earlier verdicts, for example `grep -H "^causes\|^verdict" runs/*/verdict.md`. If an idea
 failed before, say what is different this time.
