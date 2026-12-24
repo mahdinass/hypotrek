@@ -57,7 +57,7 @@ const {plan: P, result: R} = /*MAP*/null;
 const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = x => Math.abs(x) >= 1000 ? Math.round(x).toLocaleString('en') : String(+x.toPrecision(3));
 const NAMES = ['With an ordinary log', 'With the map', ...(R ? ['After the runs'] : [])];
-const LOOK = {supported: 'yes', 'this is mainly how it works': 'yes', 'ruled out as the main reason': 'out', 'not mainly how it works': 'out'};
+const LOOK = {supported: 'yes', 'carries the difference': 'yes', 'this is mainly how it works': 'yes', 'ruled out as the main reason': 'out', 'not mainly how it works': 'out'};
 let state = NAMES.length - 1;
 $('q').textContent = P.question;
 $('setup').textContent = P.setup ?? '';
