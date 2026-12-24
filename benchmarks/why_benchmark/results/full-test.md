@@ -40,3 +40,5 @@ beforehand it **counts as an improvement**. `check.py` with 20 seeds confirmed t
 - The folder names showed the arm and the word "why" to the sessions. No session commented on it.
 - Three sessions (two plain, one plugin) listed the folder above and printed the start of their own transcript. No
   session was seen opening the answers.
+
+`sessions.csv` has the numbers of every session. The answers in full and the transcripts are on the PC where this ran.
