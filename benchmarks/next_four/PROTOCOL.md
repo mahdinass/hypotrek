@@ -164,6 +164,10 @@ the plugin with idea 1 and without a brain (f965c33); its sessions find the same
 - **Added if** the recipes that after hands in gain more over today's recipe, on 8 new seeds, by at least 0.01 on average and
   with t above 1.75 over the 16 pairs (one-sided 5%). There is no second repair.
 
+**Trial** (8 sessions, 2026-12-24): gains 0.043, 0.182, 0.136, 0.181 with the adviser and 0.000, 0.103, 0.144, 0.181 without. All
+four sessions with it asked it, and two handed in its first proposal as it was. In g02 the better recipe came from the session's
+own idea (shorter training), not from the advice. Nothing was changed after this round.
+
 ## Known limits
 
 - The author of the plugin wrote the tasks, on small networks and generated data, and chose cases with a clear answer.
