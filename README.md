@@ -33,9 +33,17 @@ not tell why. With HypoTrek it ran each change by itself, every time. The rule f
 written down before the test. ([Results](benchmarks/why_benchmark/results/full-test.md),
 [protocol](benchmarks/why_benchmark/PROTOCOL.md))
 
+Two later additions were tested in the same way, each against the plugin without it:
+
+| | Without | With |
+|---|---|---|
+| **How does the change work?** Is it only something simpler, such as "it just trains longer"? (12 sessions) | 0 of 6 | **4 of 6** |
+| **Does an old conclusion still hold**, now that the data or the model changed? (12 sessions) | 9 of 14 | **14 of 14** |
+
+No conclusion was wrong. Two other additions passed no test and were left out. ([All of it](benchmarks/next_four/README.md))
+
 **What this does not show.** The comparisons were small, and were written by HypoTrek's author to have a clear answer. One
-model was tested (Claude Sonnet 5.5). The verdicts say *which* change made the difference, and not *how* it works inside
-the model. An [earlier test](benchmarks/claude_benchmark/results/README.md), on repairing broken training projects,
+model was tested (Claude Sonnet 5.5). An [earlier test](benchmarks/claude_benchmark/results/README.md), on repairing broken training projects,
 found no benefit.
 
 ## Install
@@ -77,6 +85,11 @@ flowchart LR
 | not settled, only a hint | The runs do not say, or there was no side run |
 
 If the difference is no larger than luck between seeds would give, it says so and explains nothing.
+
+3. **How it works.** For the change that matters, a second round of side runs tests the simpler explanations: does a higher
+   learning rate do more than train longer? The verdict is *mainly how it works*, *not mainly how it works* or *not settled*.
+4. **Next time.** Conclusions are saved as Markdown notes in `brain/`, each with the setup it was tested in. Before the next
+   comparison HypoTrek says which still hold and which must be tested again, because something changed since.
 
 The side runs cost training time: three changes need three more versions. If that is too much, Claude is told to use
 shorter runs or to say what can then not be concluded.

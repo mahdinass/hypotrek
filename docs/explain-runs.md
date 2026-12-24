@@ -60,6 +60,27 @@ In [12 sessions](../benchmarks/next_four/PROTOCOL.md) with rules set beforehand,
 output tokens. In the third kind of case it tested other simple explanations than the one it was asked about later:
 a map only answers the questions that are in it.
 
+## Remember it: the second brain
+
+A conclusion holds for the setup it was tested in. When the data grow or the model changes, it may stop being true, and a
+note that does not say so misleads whoever reads it next. So every conclusion is saved with its setup:
+
+```bash
+python -m hypotrek.brain save why.json results.csv --setup setup.json
+python -m hypotrek.brain check --setup setup.json      # next time, before planning anything
+```
+
+`setup.json` is one flat object that describes the base version: its settings, the number of training rows, the data
+source. `check` compares every note with today's setup. *Holds here* means that nothing changed. *Check again* lists what did,
+and prints the reasons to put into the next map, so that the old belief is tested before anyone builds on it.
+
+The notes are Markdown files in `brain/`, one for each change that was run alone, and the folder opens in Obsidian. They
+belong in version control, next to the code.
+
+In [12 sessions](../benchmarks/next_four/PROTOCOL.md) with rules set beforehand, projects had changed since their notes were written.
+Claude Code could say what the noted settings do *today* in 14 of 14 cases with this step and in 9 of 14 without it, and was
+never wrong. Its recipes were slightly better too (0.806 against 0.796 on new seeds), for 6% more output tokens.
+
 ## Explain a single training run
 
 After a disappointing run, the usual log (a loss and a score) often cannot say why it failed, and the
@@ -182,9 +203,6 @@ number is high.
 /plugin marketplace add mahdinass/hypotrek
 /plugin install hypotrek@hypotrek
 ```
-
-This works once the plugin is on the repository's main branch. Until then, clone the branch and start
-`claude --plugin-dir path/to/hypotrek`.
 
 The plugin does three things, with nothing to install in your training environment:
 

@@ -23,6 +23,12 @@ is still here, documented in [docs/lab.md](docs/lab.md).
   afterwards, as a page and as an Obsidian canvas. Projects can add their own risks.
 - **A reason map** (`python -m hypotrek.why`): for one question about a result, the possible reasons, the number
   to log and the side run for each, and a conclusion for every reason after the runs.
+- **How a change works**: a reason can now name the change it explains (`of`), and a side run with only the simpler
+  effect tests it. Claude Code concluded 4 of 6 such questions with this step and 0 of 6 without.
+- **The start of a second brain** (`python -m hypotrek.brain`): conclusions saved as Markdown notes with the setup they were
+  tested in, and a check of which still hold when something has changed. Claude Code settled 14 of 14 old
+  conclusions with it and 9 of 14 without.
+- The tests of these and of the additions that failed (`benchmarks/next_four`).
 - A test of whether Claude Code can say why a result came out as it did, with and without the plugin
   (`benchmarks/why_benchmark`). In the full test, plain Claude Code
   concluded 0 of 18 reasons and the plugin 18 of 18, on small comparisons written by the plugin's author.

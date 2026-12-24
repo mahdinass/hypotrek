@@ -30,7 +30,11 @@ the session's own runs backed it up.
   ([results](../benchmarks/why_benchmark/results/full-test.md)).
 - **First pilot, 8 sessions:** 3 of 9 against 0 of 9. The plugin led to a map in only one of four sessions, and
   was changed ([results](../benchmarks/why_benchmark/results/README.md)).
-- **Not shown:** how a change works inside the model, other models or agents, large or unclear comparisons, and tests
+- **How a change works, 12 sessions:** 4 of 6 concluded with the added step, 0 of 6 without, none wrong
+  ([results](../benchmarks/next_four/README.md)).
+- **Whether an old conclusion still holds, 12 sessions:** 14 of 14 settled with the added notes, 9 of 14 without, none wrong
+  (same page). Two other additions showed no benefit and were left out.
+- **Not shown:** other models or agents, large or unclear comparisons, and tests
   written by someone else. An earlier pilot on repairing broken projects found no benefit
   ([results](../benchmarks/claude_benchmark/results/README.md)).
 
