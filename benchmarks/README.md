@@ -15,6 +15,7 @@ of this runs in CI.
 | Collaboration, Stage 3 | 0.3.0 | Pre-registered 2 × 2: one agent or a team of two, with or without HypoTrek. 32 cells, 107 agent sessions | No arm detectably better on any outcome; teams used about 5× the agent sessions; replication contradicted 6 of 24 verdicts | [protocol](collab_benchmark/PROTOCOL.md), [results](collab_benchmark/results/stage3.md), [tables](collab_benchmark/results/stage3/summary.md) |
 | Explanation benchmark | unreleased | Does `hypotrek explain` name the planted cause of a broken training run? | Round 1 missed its pass mark (5 of 9 right, 3 wrong). After corrections, round 2 on 22 new runs passed: 13 of 14 right, 1 undecided, none wrong. Written and judged by the same author | [results](explain_benchmark/results/README.md), [round 1](explain_benchmark/PROTOCOL.md), [round 2](explain_benchmark/PROTOCOL_ROUND2.md) |
 | Claude Code plugin benchmark | unreleased | Does the plugin make Claude Code better at getting a model to work? | Pilot only: no benefit shown. Claude Code solved 6 of 6 projects in both arms with 7 launches each; the plugin cost 45% more output tokens | [pilot](claude_benchmark/results/README.md), [protocol](claude_benchmark/PROTOCOL.md) |
+| Gap hunt | unreleased | Where does plain Claude Code go wrong in machine learning work? | Not run yet | [protocol](gap_hunt/PROTOCOL.md) |
 
 Raw agent transcripts are not published, because they can contain machine-specific paths and
 account details. The labs that produced the runs stayed on the machine that ran them; run ids in
