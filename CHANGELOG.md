@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows
   importable without installing it, and has Claude read the verdict before the next run.
 - **A failure map**: what could go wrong in a run, what must be logged to tell, and what is left
   afterwards, as a page and as an Obsidian canvas. Projects can add their own risks.
+- **A reason map** (`python -m hypotrek.why`): for one question about a result, the possible reasons, the number
+  to log and the side run for each, and a conclusion for every reason after the runs.
 - `hypotrek setup gemini` prints the setup for Google's Antigravity CLI and the Gemini CLI.
 - A benchmark of the explanations with two rounds. The first missed its pass mark and is kept.
 

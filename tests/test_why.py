@@ -1,0 +1,134 @@
+"""The reason map: a conclusion needs a side run, a real difference and a signal that moved."""
+
+import json
+import random
+
+import pytest
+
+from hypotrek.errors import HypoTrekError
+from hypotrek.why import HINT, NOT_SETTLED, RULED_OUT, SUPPORTED, UNCLEAR, before, check_plan, conclude, main
+
+SEEDS = [0, 1, 2, 3]
+
+
+def plan(**changes):
+    reasons = [
+        {"title": "A", "log": "sig_a", "expect": "higher", "run": "only_a", "change": "Only A"},
+        {"title": "B", "log": "sig_b", "expect": "lower", "run": "only_b", "change": "Only B"},
+        {"title": "C", "log": "sig_c", "expect": "higher"},
+    ]
+    base = {"question": "Why?", "metric": "acc", "worse": "old", "best": "new", "seeds": SEEDS}
+    return base | {"reasons": reasons} | changes
+
+
+def record(root, name, seed, **metrics):
+    d = root / f"{name}_{seed}"
+    d.mkdir()
+    (d / "run.json").write_text(json.dumps({"config": {"run": name, "seed": seed}}))
+    (d / "metrics.jsonl").write_text(json.dumps({"step": 1, **metrics}) + "\n")
+    return d
+
+
+def runs(root, only_a=0.89, only_b=0.71, new=0.9, sig_a=2.0, noise=0.01):
+    rng, out = random.Random(0), []
+    moved = {"new": (2.0, 1.0), "only_a": (sig_a, 3.0), "only_b": (1.0, 1.0), "old": (1.0, 3.0)}
+    for name, mean in {"old": 0.7, "new": new, "only_a": only_a, "only_b": only_b}.items():
+        for s in SEEDS:
+            a, b = (x + rng.gauss(0, 0.05) for x in moved[name])
+            out.append(record(root, name, s, acc=mean + rng.gauss(0, noise), sig_a=a, sig_b=b, sig_c=a))
+    return out
+
+
+def statuses(result):
+    return {r["title"]: r["status"] for r in result["reasons"]}
+
+
+def test_side_runs_settle_reasons_and_a_log_alone_is_a_hint(tmp_path):
+    result = conclude(plan(), runs(tmp_path))
+    assert statuses(result) == {"A": SUPPORTED, "B": RULED_OUT, "C": HINT}
+    assert result["conclusion"] == "Supported: A. Ruled out as the main reason: B."
+
+
+def test_a_change_that_helps_without_moving_its_signal_is_not_a_reason(tmp_path):
+    assert statuses(conclude(plan(), runs(tmp_path, sig_a=1.0)))["A"] == UNCLEAR
+
+
+def test_half_of_the_difference_settles_nothing(tmp_path):
+    assert statuses(conclude(plan(), runs(tmp_path, only_a=0.8)))["A"] == NOT_SETTLED
+
+
+def test_no_real_difference_means_nothing_to_explain(tmp_path):
+    result = conclude(plan(), runs(tmp_path, new=0.7, noise=0.05))
+    assert set(statuses(result).values()) == {NOT_SETTLED}
+    assert "Nothing to explain" in result["conclusion"]
+
+
+def test_a_bad_result_can_be_explained_against_the_score_hoped_for(tmp_path):
+    result = conclude(plan(best=0.9), [d for d in runs(tmp_path) if not d.name.startswith("new")])
+    assert statuses(result) == {"A": SUPPORTED, "B": RULED_OUT, "C": HINT}
+
+
+def test_lower_is_better(tmp_path):
+    flipped = [
+        record(tmp_path, n, s, acc=x + s / 1000, sig_a=a, sig_b=1)
+        for n, x, a in (("old", 5.0, 1), ("new", 2.0, 2), ("only_a", 2.1, 2), ("only_b", 5.0, 1))
+        for s in SEEDS
+    ]
+    assert statuses(conclude(plan(better="lower"), flipped))["A"] == SUPPORTED
+
+
+def test_missing_runs_are_named_and_not_guessed(tmp_path):
+    kept = [d for d in runs(tmp_path) if d.name not in ("only_a_0", "only_a_1")]
+    result = conclude(plan(), kept)
+    assert statuses(result)["A"] == NOT_SETTLED
+    assert "no result for only_a, seed 0, 1" in result["problems"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"seeds": [1, 2]},
+        {"best": "old"},
+        {"reasons": []},
+        {"better": "up"},
+        {"question": ""},
+        {"best": True},
+        {"reasons": [{"title": "A", "log": "x", "expect": "higher", "run": "old", "change": "c"}]},
+        {"reasons": [{"title": "A", "log": "x", "expect": "more"}]},
+    ],
+)
+def test_a_plan_that_could_not_conclude_is_refused(bad):
+    with pytest.raises(HypoTrekError):
+        check_plan(plan(**bad))
+
+
+def test_before_says_what_can_be_concluded_and_what_to_run():
+    text = before(plan())
+    assert "this can only become a hint" in text and "Runs: 16" in text
+
+
+def test_command_line_writes_the_map(tmp_path, capsys):
+    p = tmp_path / "why.json"
+    p.write_text(json.dumps(plan(question="Why </script>?")))
+    assert main([str(p)]) == 0
+    assert "</script>?" not in (tmp_path / "why.html").read_text()
+    assert main([str(p), *map(str, runs(tmp_path))]) == 0
+    assert "Supported: A" in (tmp_path / "why.md").read_text()
+    assert main([str(tmp_path / "none.json")]) == 2
+    assert "Cannot read the plan" in capsys.readouterr().err
+
+
+def test_works_with_the_recorder_and_the_example_in_the_guide(tmp_path):
+    from hypotrek import why
+    from hypotrek.recorder import Recorder
+
+    text = why.__doc__
+    example = json.loads(text[text.index("    {") : text.index("``best``")])
+    folders = []
+    for name, error, step in (("wide", 3.0, 0.3), ("narrow", 1.0, 0.1), ("wide_small_steps", 1.1, 0.1)):
+        for seed in example["seeds"]:
+            folders.append(tmp_path / f"{name}{seed}")
+            rec = Recorder(folders[-1], config={"run": name, "seed": seed}, report=False)
+            rec.log(1, val_error=error + seed / 100, step_size=step)
+            rec.finish()
+    assert [r["status"] for r in conclude(example, folders)["reasons"]] == [SUPPORTED]

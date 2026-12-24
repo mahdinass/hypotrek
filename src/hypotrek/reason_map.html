@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reason map</title>
+<meta name="claude:search" content="A reason map for a machine learning result. For one question about a result it lists the possible reasons, the number to log for each, the side run that would settle it, and after the runs which reasons are supported, ruled out or still open. A cause and effect diagram with the scores of every run.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1726);--ink:light-dark(#10223a,#e9f2fa);--soft:light-dark(#51637a,#a3b6ca);--sky:light-dark(#4fb3e8,#1d5f8a);--onsky:light-dark(#10223a,#fff);--box:light-dark(#edf7fd,#13263b);--line:light-dark(#a9c9de,#36536f);--hot:light-dark(#ff7a1a,#ff8a35)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+header,main{padding-inline:max(16px,calc(50vw - 560px))}
+header{background:var(--sky);color:var(--onsky);padding-block:28px 22px}
+h1,h2,h3{font-family:Outfit,system-ui,sans-serif;font-weight:600;line-height:1.15;margin:0}
+h1{font-size:clamp(28px,4.4vw,42px);max-width:24ch;text-wrap:balance}
+h2{font-size:22px;margin:32px 0 12px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+nav button{font:600 16px/1.2 Inter,system-ui,sans-serif;min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--onsky);background:none;color:inherit;cursor:pointer}
+nav button[aria-pressed=true]{background:var(--onsky);color:var(--sky)}
+button:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+main{padding-bottom:56px}
+#say{font:600 22px/1.35 Outfit,system-ui,sans-serif;margin:24px 0 0;max-width:44ch}
+.reason{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.1fr) minmax(0,1.1fr);gap:0 28px;margin-bottom:14px}
+.reason>div{position:relative;background:var(--box);border:2px solid transparent;border-radius:10px;padding:12px 16px}
+.reason>div+div::before{content:"";position:absolute;inset:50% 100% auto auto;width:32px;border-top:2px solid var(--line)}
+.reason .no{background:var(--bg);border:2px dashed var(--soft)}
+.reason h3{font-size:18px}
+.reason small{display:block;color:var(--soft);font-size:14px;margin-bottom:2px}
+.reason p{margin:4px 0 0;font-size:15px}
+.reason .yes{background:var(--hot);color:#10223a}.yes small{color:#10223a}
+.reason .out{border-color:var(--line);background:var(--bg)}
+code{font:500 15px/1.4 ui-monospace,Menlo,Consolas,monospace}
+#scores{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:10px 18px;align-items:center}
+.track{position:relative;height:24px;border-bottom:1px solid var(--line)}
+.track i{position:absolute;top:5px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--sky);border:2px solid var(--bg)}
+.track b{position:absolute;top:0;width:4px;height:24px;margin-left:-2px;background:var(--ink)}
+.num{font-variant-numeric:tabular-nums;text-align:end}
+.quiet{color:var(--soft);max-width:70ch}
+@media(max-width:760px){.reason{grid-template-columns:minmax(0,1fr);gap:8px;margin-bottom:26px}.reason>div+div::before{display:none}}
+</style>
+</head>
+<body>
+<header><h1 id="q"></h1><nav aria-label="State of the map" id="states"></nav></header>
+<main>
+<p id="say" aria-live="polite"></p>
+<h2>Possible reasons</h2>
+<div id="reasons"></div>
+<div id="what"></div>
+<p class="quiet" id="note"></p>
+</main>
+<script>
+{
+const {plan: P, result: R} = /*MAP*/null;
+const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const num = x => Math.abs(x) >= 1000 ? Math.round(x).toLocaleString('en') : String(+x.toPrecision(3));
+const NAMES = ['With an ordinary log', 'With the map', ...(R ? ['After the runs'] : [])];
+const LOOK = {supported: 'yes', 'ruled out as the main reason': 'out'};
+let state = NAMES.length - 1;
+$('q').textContent = P.question;
+
+const last = (r, i) => {
+  if (state === 0) return ['no', 'Stays a guess', 'Nothing in an ordinary log separates this reason from the others.'];
+  if (state === 1) return r.run ? ['', 'Can be concluded', `If this is the reason, most of the difference shows up in ${r.run} too.`] : ['no', 'Only a hint', 'No side run makes only this change.'];
+  const f = R.reasons[i];
+  return [LOOK[f.status] ?? 'no', f.status[0].toUpperCase() + f.status.slice(1), f.because];
+};
+const draw = () => {
+  $('states').innerHTML = NAMES.map((n, i) => `<button type="button" data-state="${i}" aria-pressed="${i === state}">${n}</button>`).join('');
+  const can = P.reasons.filter(r => r.run).length, all = P.reasons.length;
+  $('say').textContent = state === 2 ? R.conclusion : state ? `${can} of ${all} reasons can be concluded or ruled out.` : `0 of ${all} reasons can be concluded. They stay hypotheses.`;
+  $('reasons').innerHTML = P.reasons.map((r, i) => {
+    const [look, head, text] = last(r, i);
+    return `<div class="reason"><div><small>Reason</small><h3>${esc(r.title)}</h3></div>` +
+      (state ? `<div><small>Log</small><code>${esc(r.log)}</code><p>Should be ${esc(r.expect)}</p></div>` : '<div class="no"><small>Log</small>Not measured</div>') +
+      (state && r.run ? `<div><small>Run next to it</small><code>${esc(r.run)}</code><p>${esc(r.change)}</p></div>` : '<div class="no"><small>Run next to it</small>Nothing</div>') +
+      `<div class="${look}"><small>Verdict</small><h3>${esc(head)}</h3><p>${esc(text)}</p></div></div>`;
+  }).join('');
+  $('what').innerHTML = state === 2 ? scores() : '';
+  $('note').textContent = state === 2 ? [...R.problems.map(p => p + '.'), 'This holds for the setup that was run, and only for the reasons that the map names.'].join(' ') : '';
+};
+const scores = () => {
+  const rows = Object.entries(R.scores).map(([n, s]) => [n, Object.values(s)]), every = rows.flatMap(r => r[1]);
+  const lo = Math.min(...every), hi = Math.max(...every), at = x => 2 + 96 * (x - lo) / ((hi - lo) || 1);
+  return `<h2>Score of every run</h2><div id="scores">${rows.map(([n, y]) => {
+    const mean = y.reduce((a, b) => a + b) / y.length;
+    return `<code>${esc(n)}</code><div class="track" role="img" aria-label="${y.map(num).join(', ')}">${y.map(x => `<i style="left:${at(x)}%" title="${num(x)}"></i>`).join('')}<b style="left:${at(mean)}%"></b></div><span class="num">${num(mean)}</span>`;
+  }).join('')}</div><p class="quiet">Each dot is one seed, the bar is the mean. Score: ${esc(P.metric)}, ${esc(P.better ?? 'higher')} is better.</p>`;
+};
+$('states').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { state = +b.dataset.state; draw(); $('states').children[state].focus(); } });
+draw();
+}
+</script>
+</body>
+</html>

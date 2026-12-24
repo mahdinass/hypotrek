@@ -59,6 +59,35 @@ scores, and which group matters most. A fault that you already found and repaire
 still go wrong. Read earlier verdicts for risks that came true. Do not list a risk you cannot
 measure; tell the user about it instead.
 
+### When the question is "why", plan the side runs too
+
+Use this before any comparison (with and without a change, small and large, two methods), and when a model does
+worse than hoped and you have candidate reasons. Signals that change along with a result are hints. To conclude,
+each reason needs its own change run by itself. Write the plan before the first run:
+
+```json
+{
+  "question": "Why does the wide network forecast worse than the narrow one?",
+  "metric": "val_error", "better": "lower", "use": "last",
+  "worse": "wide", "best": "narrow", "seeds": [0, 1, 2, 3],
+  "reasons": [
+    {"title": "The wide network takes too large steps",
+     "log": "step_size", "expect": "lower",
+     "run": "wide_small_steps", "change": "The wide network with a lower learning rate"}
+  ]
+}
+```
+
+- `best` is the version that did well. For one disappointing model, give the score that was hoped for instead, and
+  let each side run repair one suspected cause.
+- `use` says how a run is scored: its `last`, `mean` or `best` value of the metric.
+- Name rival reasons, including the one you do not believe. Split a change into its parts: which network, which
+  layer, which input. Each `log` must show that the side run did its job, so do not log the score again.
+- Give every run `config={"run": "wide_small_steps", "seed": 0}`, and log every reason's number in every run.
+- `python -m hypotrek.why why.json` says what could be concluded and draws the map. Tell the user how many runs it
+  takes and roughly how long. If that is too much, use shorter runs or fewer reasons, not fewer than 3 seeds, and
+  say which reasons can then only become hints.
+
 Edit first and launch in a separate command. HypoTrek can hold the launch of a script that records
 nothing, and then no part of that command has run.
 
@@ -84,6 +113,10 @@ the user when they want to see the plan, or after a run to see what is left.
 - **open**: do not pick a favourite. Do the test that separates what is left.
 - **unknown**: the reason is outside what HypoTrek knows. Say so, and investigate the data and the code.
 - **worked**, with a warning: tell the user about the bug anyway.
+
+With a plan: `python -m hypotrek.why why.json runs/*`. Report its words as they are: *supported*, *ruled out as the
+main reason*, *not settled* or *only a hint*. Never turn a hint into a reason, never change the plan after seeing
+a result, and never leave out a run. If nothing is supported, the reason is one that the map does not name: say so.
 
 A verdict is about signals, not code. Compare it with the script: if they disagree, say so.
 
