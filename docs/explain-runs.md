@@ -81,6 +81,27 @@ In [12 sessions](../benchmarks/next_four/PROTOCOL.md) with rules set beforehand,
 Claude Code could say what the noted settings do *today* in 14 of 14 cases with this step and in 9 of 14 without it, and was
 never wrong. Its recipes were slightly better too (0.806 against 0.796 on new seeds), for 6% more output tokens.
 
+### What to try next
+
+The same change helps in one setup and hurts in another, so "what worked best so far" is poor advice. The adviser looks at
+when each change helped:
+
+```bash
+python -m hypotrek.brain next --setup setup.json --log base.csv --metric val_score --map why.json
+```
+
+`base.csv` is the log of today's base version, with the columns `run`, `seed`, the metric and whatever else it logged. For every
+change in the notes the adviser relates the gain to the settings and to signs in the log (where a number ended, how far that is
+from its best point, whether it was still moving), and applies that to today. It prints what to expect from each change, how far
+off that usually is, and the clearest relation it found, if it is stronger than luck would give among so many. `--map` writes the next
+reason map with the best proposals and what earlier maps say about each.
+
+These are hypotheses. The side runs of the new map test them, and saving the result makes the next advice better. A change that
+was tried in fewer than 6 setups is only given its average, so the first projects gain nothing from it.
+
+In [32 sessions](../benchmarks/next_four/PROTOCOL.md) on 16 small projects, with the notes of 24 others, Claude Code improved the model by
+0.139 on average within 9 runs with the adviser and by 0.095 without it (better in 11, worse in 3).
+
 ## Explain a single training run
 
 After a disappointing run, the usual log (a loss and a score) often cannot say why it failed, and the

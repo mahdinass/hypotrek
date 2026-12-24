@@ -14,6 +14,7 @@ the source of the data, the kind of model. The notes are Markdown files in ``bra
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import re
 import time
@@ -207,6 +208,8 @@ def main(argv: list[str] | None = None) -> int:
         elif a.do == "next":
             from hypotrek.adviser import advise, draft, tell
 
+            if importlib.util.find_spec("numpy") is None:
+                raise HypoTrekError("The adviser needs numpy in this Python: pip install numpy.")
             known = [x for x in notes(a.brain) if x["metric"] == a.metric and "gain" in x]
             found = advise(known, setup, base_log(a.log, a.base) if a.log else {})
             print(tell(found, a.metric, len({json.dumps(x["setup"], sort_keys=True) for x in known})))

@@ -28,6 +28,9 @@ is still here, documented in [docs/lab.md](docs/lab.md).
 - **The start of a second brain** (`python -m hypotrek.brain`): conclusions saved as Markdown notes with the setup they were
   tested in, and a check of which still hold when something has changed. Claude Code settled 14 of 14 old
   conclusions with it and 9 of 14 without.
+- **An adviser** (`python -m hypotrek.brain next`): learns from all notes which settings and signs in the log go together with a gain
+  from each change, says what to expect today, and drafts the next reason map from it. In 32 sessions on 16 small
+  projects, Claude Code improved the model by 0.139 on average with it and by 0.095 without.
 - The tests of these and of the additions that failed (`benchmarks/next_four`).
 - A test of whether Claude Code can say why a result came out as it did, with and without the plugin
   (`benchmarks/why_benchmark`). In the full test, plain Claude Code

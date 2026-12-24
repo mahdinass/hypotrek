@@ -33,14 +33,16 @@ not tell why. With HypoTrek it ran each change by itself, every time. The rule f
 written down before the test. ([Results](benchmarks/why_benchmark/results/full-test.md),
 [protocol](benchmarks/why_benchmark/PROTOCOL.md))
 
-Two later additions were tested in the same way, each against the plugin without it:
+Three later additions were tested in the same way, each against the plugin without it:
 
 | | Without | With |
 |---|---|---|
 | **How does the change work?** Is it only something simpler, such as "it just trains longer"? (12 sessions) | 0 of 6 | **4 of 6** |
 | **Does an old conclusion still hold**, now that the data or the model changed? (12 sessions) | 9 of 14 | **14 of 14** |
+| **What should we try next?** How much the model improved in 9 runs, with the notes of 24 earlier projects (32 sessions) | +0.095 | **+0.139** |
 
-No conclusion was wrong. Two other additions passed no test and were left out. ([All of it](benchmarks/next_four/README.md))
+No conclusion was wrong. The last row is accuracy or R² on 16 small projects, better in 11 and worse in 3 (t = 2.24). Two other
+additions showed no benefit and were left out. ([All of it](benchmarks/next_four/README.md))
 
 **What this does not show.** The comparisons were small, and were written by HypoTrek's author to have a clear answer. One
 model was tested (Claude Sonnet 5.5). An [earlier test](benchmarks/claude_benchmark/results/README.md), on repairing broken training projects,
@@ -55,7 +57,8 @@ In Claude Code:
 /plugin install hypotrek@hypotrek
 ```
 
-Python 3.10 or later must be on your `PATH`. There is nothing else to install and no account or API key. Then work as usual:
+Python 3.10 or later must be on your `PATH`. There is nothing else to install (the adviser for what to try next
+uses numpy, which training environments have) and no account or API key. Then work as usual:
 
 > Compare recipes/new.json with recipes/old.json and write a report.
 
@@ -90,6 +93,9 @@ If the difference is no larger than luck between seeds would give, it says so an
    learning rate do more than train longer? The verdict is *mainly how it works*, *not mainly how it works* or *not settled*.
 4. **Next time.** Conclusions are saved as Markdown notes in `brain/`, each with the setup it was tested in. Before the next
    comparison HypoTrek says which still hold and which must be tested again, because something changed since.
+5. **What to try.** Once there are notes from six or more setups, HypoTrek learns from them when each change helps, for example
+   only where the validation loss is far above the training loss. It compares that with your model's settings and log, and drafts the
+   next map with the most promising changes. The more you save, the better it gets.
 
 The side runs cost training time: three changes need three more versions. If that is too much, Claude is told to use
 shorter runs or to say what can then not be concluded.

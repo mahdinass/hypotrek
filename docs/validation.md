@@ -33,7 +33,10 @@ the session's own runs backed it up.
 - **How a change works, 12 sessions:** 4 of 6 concluded with the added step, 0 of 6 without, none wrong
   ([results](../benchmarks/next_four/README.md)).
 - **Whether an old conclusion still holds, 12 sessions:** 14 of 14 settled with the added notes, 9 of 14 without, none wrong
-  (same page). Two other additions showed no benefit and were left out.
+  (same page).
+- **Improving a model within 9 runs, 32 sessions on 16 projects:** +0.139 with the adviser and the notes of 24 other projects,
+  +0.095 with the same notes and no adviser (t = 2.24, better in 11, worse in 3; same page). The history was tidier than a
+  real one. Two other additions showed no benefit and were left out.
 - **Not shown:** other models or agents, large or unclear comparisons, and tests
   written by someone else. An earlier pilot on repairing broken projects found no benefit
   ([results](../benchmarks/claude_benchmark/results/README.md)).

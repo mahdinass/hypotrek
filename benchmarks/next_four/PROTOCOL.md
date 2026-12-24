@@ -168,6 +168,32 @@ the plugin with idea 1 and without a brain (f965c33); its sessions find the same
 four sessions with it asked it, and two handed in its first proposal as it was. In g02 the better recipe came from the session's
 own idea (shorter training), not from the advice. Nothing was changed after this round.
 
+**Result** (32 sessions, 2026-12-24; before=f965c33, after=229499d): the recipes gained 0.139 on average with the adviser and 0.095
+without: +0.044, t = 2.24, better in 11 pairs, worse in 3, equal within 0.005 in 2. **Passed.** Runs 142 against 144, tokens 91,448
+against 103,201 (11% fewer). All 16 sessions with it got its advice, and in 14 the recipe handed in contains its first
+proposal, sometimes milder or with something added. In g05, g08 and g11 the session without it found nothing better and
+handed in today's recipe. The median difference is 0.018: a few projects carry much of the mean. "Possible" is the best
+single change in the recorded runs, which a combination can pass.
+
+| Project | Possible | Gain without | Gain with |
+|---|---|---|---|
+| g01 | 0.167 | 0.051 | 0.177 |
+| g02 | 0.219 | 0.123 | 0.183 |
+| g03 | 0.139 | 0.073 | 0.091 |
+| g04 | 0.073 | 0.056 | 0.062 |
+| g05 | 0.220 | 0.000 | 0.266 |
+| g06 | 0.065 | 0.061 | 0.143 |
+| g07 | 0.174 | 0.057 | 0.030 |
+| g08 | 0.135 | 0.000 | 0.143 |
+| g09 | 0.208 | 0.234 | 0.246 |
+| g10 | 0.135 | 0.149 | 0.149 |
+| g11 | 0.063 | 0.000 | 0.046 |
+| g12 | 0.064 | 0.062 | 0.062 |
+| g13 | 0.052 | 0.080 | 0.064 |
+| g14 | 0.549 | 0.456 | 0.408 |
+| g15 | 0.058 | 0.066 | 0.086 |
+| g16 | 0.058 | 0.053 | 0.070 |
+
 ## Known limits
 
 - The author of the plugin wrote the tasks, on small networks and generated data, and chose cases with a clear answer.
