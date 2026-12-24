@@ -1,0 +1,167 @@
+"""The brain: what a project has concluded, and under which conditions, as plain notes for people and agents.
+
+A conclusion holds for the setup in which it was tested. When the data, the model or a setting changes, it may stop
+being true, and notes that do not say so mislead. So every note keeps its setup, and is compared with today's:
+
+    python -m hypotrek.brain save why.json results.csv --setup setup.json    # after the runs of a reason map
+    python -m hypotrek.brain check --setup setup.json                        # before planning anything new
+
+``setup.json`` is one flat object with everything that could matter for the base version: its settings, the size and
+the source of the data, the kind of model. The notes are Markdown files in ``brain/`` (a folder Obsidian can open).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from hypotrek.causes import fmt
+from hypotrek.errors import HypoTrekError
+
+HOLDS, RECHECK = "holds here", "check again"
+MARK = "<!-- hypotrek "
+MAX_NAMED = 6
+
+
+def read_setup(path: str | Path) -> dict[str, Any]:
+    try:
+        setup = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise HypoTrekError(f"Cannot read the setup {path}: {e}") from e
+    if not isinstance(setup, dict) or not setup or any(isinstance(v, dict | list) for v in setup.values()):
+        raise HypoTrekError('A setup is one flat JSON object, such as {"train_rows": 5000, "lr": 0.001}.')
+    return setup
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:50] or "note"
+
+
+def save(
+    plan: dict[str, Any], result: dict[str, Any], setup: dict[str, Any], brain: str | Path
+) -> list[Path]:
+    """One note for every change that was run alone. The same change in the same setup replaces its older note."""
+    folder = Path(brain)
+    folder.mkdir(parents=True, exist_ok=True)
+    out = []
+    for r in result["reasons"]:
+        if not r.get("alone"):
+            continue
+        note = {
+            "change": r["change"],
+            "run": r["run"],
+            "effect": r["alone"]["effect"],
+            "by": r["alone"]["by"],
+            "metric": plan["metric"],
+            "seeds": len(plan["seeds"]),
+            "date": time.strftime("%Y-%m-%d"),
+            "setup": setup,
+        }
+        key = hashlib.sha256(json.dumps([r["run"], setup], sort_keys=True).encode()).hexdigest()[:6]
+        path = folder / f"{_slug(r['run'])}-{key}.md"
+        lines = [f"# {_says(note)}", "", f"{r['change']}. {r['because']}", ""]
+        lines += [f"From the question: {result['question']} {result['conclusion']}", ""]
+        lines += [f"Tested on {note['date']} with {note['seeds']} seeds. It holds for this setup:", ""]
+        lines += [f"- {k}: {v}" for k, v in setup.items()]
+        data = json.dumps(note).replace("--", "-\\u002d")  # two dashes would end the comment
+        path.write_text("\n".join(lines) + f"\n\n{MARK}{data} -->\n", encoding="utf-8")
+        out.append(path)
+    return out
+
+
+def _says(note: dict[str, Any]) -> str:
+    if note["effect"] == "no clear effect":
+        return f"{note['run']}: no clear effect on {note['metric']}"
+    return f"{note['run']}: {note['effect']}, {note['metric']} by {fmt(note['by'])}"
+
+
+def notes(brain: str | Path) -> list[dict[str, Any]]:
+    out = []
+    for path in sorted(Path(brain).glob("*.md")):
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if MARK in text:
+            try:
+                out.append(json.loads(text.rsplit(MARK, 1)[1].split(" -->")[0]) | {"file": path.name})
+            except ValueError:
+                continue  # edited by hand beyond reading; the text is still there for people
+    return out
+
+
+def check(brain: str | Path, setup: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every conclusion against today's setup, the ones that need a new test first."""
+    out = []
+    for n in notes(brain):
+        then = n["setup"]
+        differs = {k: (then.get(k), setup.get(k)) for k in {**then, **setup} if then.get(k) != setup.get(k)}
+        out.append({**n, "status": RECHECK if differs else HOLDS, "differs": differs})
+    settled = {n["run"] for n in out if n["status"] == HOLDS}
+    out = [n for n in out if n["status"] == HOLDS or n["run"] not in settled]  # tested again since
+    return sorted(out, key=lambda n: (n["status"] == HOLDS, len(n["differs"])))
+
+
+def report(found: list[dict[str, Any]]) -> str:
+    if not found:
+        return "No conclusions saved yet."
+    lines = []
+    for n in found:
+        lines.append(f"- {_says(n)}. {n['status'].capitalize()}. ({n['file']})")
+        if n["differs"]:
+            named = [f"{k} was {a}, now {b}" for k, (a, b) in list(n["differs"].items())[:MAX_NAMED]]
+            more = len(n["differs"]) - len(named)
+            lines.append(f"  Changed since: {'; '.join(named)}{f'; and {more} more' if more else ''}.")
+    old = [n for n in found if n["status"] == RECHECK]
+    if old:
+        lines.append(
+            f"\n{len(old)} of {len(found)} were concluded in another setup. Treat them as guesses: before building on "
+            "one, or leaving something out because of one, run today's base version with and without that change, at "
+            "least 3 seeds each, and save the new conclusion."
+        )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    import sys
+
+    from hypotrek.why import check_plan, conclude
+
+    p = argparse.ArgumentParser(
+        prog="python -m hypotrek.brain", description="What this project has concluded"
+    )
+    sub = p.add_subparsers(dest="do", required=True)
+    s = sub.add_parser("save", help="Save the conclusions of a reason map")
+    s.add_argument("plan")
+    s.add_argument("runs", nargs="+")
+    c = sub.add_parser("check", help="Which conclusions hold in this setup, and which need a new test")
+    for x in (s, c):
+        x.add_argument(
+            "--setup", required=True, help="A flat JSON file that describes the base version and the data"
+        )
+        x.add_argument("--brain", default="brain", help="The folder with the notes")
+    a = p.parse_args(argv)
+    try:
+        setup = read_setup(a.setup)
+        if a.do == "save":
+            try:
+                plan = check_plan(json.loads(Path(a.plan).read_text(encoding="utf-8")))
+            except (OSError, ValueError) as e:
+                raise HypoTrekError(f"Cannot read the plan {a.plan}: {e}") from e
+            saved = save(plan, conclude(plan, a.runs), setup, a.brain)
+            print(
+                "\n".join(f"saved {x}" for x in saved)
+                or "Nothing to save: no change was run alone with 3 seeds."
+            )
+        else:
+            print(report(check(a.brain, setup)))
+    except HypoTrekError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
