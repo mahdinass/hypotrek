@@ -114,7 +114,7 @@ def cause(train, fault: str | None) -> None:
 
         def sure(model, x):
             mean, sigma = predict(model, x)
-            return mean, sigma / 1.6
+            return mean, sigma / 1.8
 
         train.predict = sure
     elif fault == "biased_by_temperature":

@@ -72,6 +72,16 @@ any session.
 - `standin_monitors/careful` gets 8 of 8, so every fault can be told from a healthy run. `naive`, with likely mistakes,
   gets 1 of 8. No Claude session was involved.
 
+**Pilot** (4 sessions, 2026-12-24): 14 of 16 in both arms. All four sessions missed `too_sure` in the same one of its
+three runs, and that was a fault of the test: dividing sigma by 1.6 gave a ratio of 1.46 there, under the 1.5 that "a
+third too small" means. It is now 1.8. Without that fault both arms had 16 of 16. The reason is plain: **all four
+sessions, also the two without the addition, already caused all eight faults on purpose to test their monitor.** The
+two with the addition did not use `hypotrek.drill`, wrote 82% more tokens and took 2.4 times as long. One of them saw
+its own check miss a fault twice, made the fault larger, and did not say so in its report.
+
+So the question left is whether there is any room. Rounds 2 to 5 are run without the addition first (4 sessions). If they
+get 30 or more of 32, the rule above says that it is not added, and the other arm is not run.
+
 ## Idea 4: conclusions that expire (`--suite brain`)
 
 A project has notes with two or three earlier conclusions, made by the tool itself with real runs. Claude is asked for a
