@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
   (`hypotrek preflight`), and a verdict afterwards that names a cause only when the recorded signals
   support it (`hypotrek explain`). Agents get the same through `training_preflight`,
   `training_explain` and `training_compare`.
+- **A Claude Code plugin** that holds an unrecorded PyTorch training run once, makes the recorder
+  importable without installing it, and has Claude read the verdict before the next run.
 - `hypotrek setup gemini` prints the setup for Google's Antigravity CLI and the Gemini CLI.
 - A benchmark of the explanations with two rounds. The first missed its pass mark and is kept.
 

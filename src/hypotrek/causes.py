@@ -411,6 +411,13 @@ def _eval_input_differs(v: View) -> Judgement:
                 f"{share:.0%} of the input features of {m} have a clearly different centre or spread in "
                 f"evaluation than in training (typical shift {fmt(median(shift))} training spreads)."
             ]
+            if far:
+                i = max(far, key=lambda j: shift[j])
+                k = live[i]
+                facts.append(
+                    f"Input feature {k} (counting from 0) differs most: centre {fmt(em[k])} and spread "
+                    f"{fmt(es[k])} in evaluation, against {fmt(tm[k])} and {fmt(ts[k])} in training."
+                )
     if not compared:
         return NOT_RECORDED, ["Training and evaluation inputs could not be compared feature by feature."]
     return (SUPPORTED if worst >= 0.5 else POSSIBLE if worst >= 0.1 else RULED_OUT), facts

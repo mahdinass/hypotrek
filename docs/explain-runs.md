@@ -80,7 +80,30 @@ hypotrek explain runs/seed2 --good runs/seed0 runs/seed1
 This gives leads, together with how many signals would separate by luck alone. With few runs that
 number is high.
 
-## Use it from Claude Code, Codex or Gemini
+## Use it in Claude Code: the plugin
+
+```
+/plugin marketplace add mahdinass/hypotrek
+/plugin install hypotrek@hypotrek
+```
+
+This works once the plugin is on the repository's main branch. Until then, clone the branch and start
+`claude --plugin-dir path/to/hypotrek`.
+
+The plugin does three things, with nothing to install in your training environment:
+
+1. **Before a run.** When Claude launches a PyTorch training script that records nothing, the command is
+   held once, with the lines to add. The same command goes through the second time.
+2. **After a run.** `rec.finish()` prints the verdict into the log Claude is already reading. A script that
+   crashes gets one too.
+3. **Before the next run.** A skill tells Claude to do the cheapest confirming test first, to change one
+   thing, and to read the earlier verdicts so that it does not repeat a failure.
+
+It adds about 80 tokens to a session until it is used. Set `HYPOTREK_HOOK=off` to switch off the hold. The
+hook needs Python 3 on the path. It has not been tried on Windows yet. Whether the plugin makes Claude Code
+better is not shown yet: the [test](../benchmarks/claude_benchmark/PROTOCOL.md) is written but not run.
+
+## Use it from Claude Code, Codex or Gemini through MCP
 
 Register the MCP server with `hypotrek setup claude`, `hypotrek setup codex` or
 `hypotrek setup gemini`, which print the exact command. The agent then has `training_preflight`,

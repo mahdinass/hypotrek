@@ -260,3 +260,13 @@ def test_a_line_cut_off_by_a_killed_run_is_skipped(tmp_path: Path) -> None:
     with open(run / "signals.jsonl", "a") as f:
         f.write('{"update": 170, "lay')
     assert explain(run)["verdict"]
+
+
+def test_the_input_that_differs_in_evaluation_is_named(tmp_path: Path) -> None:
+    # Feature 0 never changes in training, so positions among the live features are not feature numbers.
+    train = {"features": 4, "feature_mean": [0, 0, 0, 0], "feature_sd": [0, 1, 1, 1], "nonfinite": 0}
+    train |= {"max_abs": 3, "feature_sd_min": 1, "feature_sd_max": 1}
+    evals = [{"eval_mode": True, "eval_input": {**train, "feature_mean": [0, 0.1, 7.5, 0]}}]
+    out = explain(make(tmp_path / "r", row={"input": train}, evals=evals))
+    found = next(f for f in out["still_possible"] if f["id"] == "eval_input_differs")
+    assert "Input feature 2 " in " ".join(found["evidence"]) and "7.5" in " ".join(found["evidence"])

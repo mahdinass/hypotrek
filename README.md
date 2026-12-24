@@ -260,6 +260,9 @@ rec.finish()
 which it cannot tell apart, with the cheapest test to confirm. See the
 [guide](docs/explain-runs.md), including what it has and has not been shown to do.
 
+In Claude Code, the plugin does this by itself. Once it is on the main branch:
+`/plugin install hypotrek --marketplace mahdinass/hypotrek`
+
 ## Data and models
 
 - **Data:** CSV, TSV or Parquet files; scikit-learn datasets (`sklearn:wine`); OpenML
