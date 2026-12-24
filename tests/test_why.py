@@ -7,6 +7,7 @@ import pytest
 
 from hypotrek.errors import HypoTrekError
 from hypotrek.why import (
+    CARRIES,
     HINT,
     HOW,
     NOT_HOW,
@@ -242,6 +243,16 @@ def test_how_one_of_several_changes_works(tmp_path):
     runs = {"old": (0.7, 1.0), "new": (0.9, 0.5), "only_a": (0.88, 0.5), "small": (0.7, 0.5)}
     result = conclude(plan(reasons=[which, small]), [table(tmp_path, runs)])
     assert statuses(result) == {"A": UNCLEAR, "Steps": NOT_HOW}
+
+
+def test_the_conclusion_does_not_say_both_that_how_is_shown_and_that_it_is_not(tmp_path):
+    which = {"title": "A", "run": "only_a", "change": "Only A"}
+    small = {"title": "Steps", "of": "only_a", "run": "small", "change": "c", "log": "step"}
+    runs = {"old": (0.7, 1.0), "new": (0.9, 0.5), "only_a": (0.88, 0.5), "small": (0.88, 0.5)}
+    result = conclude(plan(reasons=[which, small]), [table(tmp_path, runs)])
+    assert statuses(result) == {"A": CARRIES, "Steps": HOW}
+    assert "One change carries most of it: A. How only_a works" in result["conclusion"]
+    assert "not shown" not in result["conclusion"]
 
 
 @pytest.mark.parametrize("bad", [{"of": "other"}, {"of": "small"}, {"hold": "yes"}])

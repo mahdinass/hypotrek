@@ -50,6 +50,7 @@ from hypotrek.errors import HypoTrekError
 
 SUPPORTED = "supported"
 UNCLEAR = "carries the difference, not shown how"
+CARRIES = "carries the difference"  # and another reason in the map says how
 RULED_OUT = "ruled out as the main reason"
 NOT_SETTLED = "not settled"
 HINT = "only a hint"
@@ -291,6 +292,10 @@ def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
         elif share <= LITTLE and _clear(lacking) and (moved or "log" not in r):
             found["status"] = RULED_OUT
         found["because"] = _because(found, moved)
+    explained = {r["of"] for r in out["reasons"] if r["status"] == HOW}
+    for r in out["reasons"]:
+        if r["status"] == UNCLEAR and r["run"] in explained:
+            r["status"] = CARRIES
     out["conclusion"] = _conclusion(out)
     return out
 
@@ -379,14 +384,14 @@ def _because(r: dict[str, Any], moved: bool | None) -> str:
     share = f"This change alone gave {100 * r['share']:.0f}% of the difference"
     s = r.get("signal")
     if "log" not in r:
-        seen = "no number was planned that would show how"
+        seen = ""
     elif s is None:
-        seen = f"{r['log']} was not recorded"
+        seen = f", and {r['log']} was not recorded"
     else:
         verb = "changed as expected" if moved else "did not clearly change as expected"
-        seen = f"{r['log']} {verb} ({fmt(s['without'])} to {fmt(s['with_change'])})"
+        seen = f", and {r['log']} {verb} ({fmt(s['without'])} to {fmt(s['with_change'])})"
     end = "" if r["status"] != NOT_SETTLED else " That is not enough to say yes or no."
-    return f"{share}, and {seen}.{end}"
+    return f"{share}{seen}.{end}"
 
 
 def _conclusion(out: dict[str, Any]) -> str:
@@ -400,10 +405,13 @@ def _conclusion(out: dict[str, Any]) -> str:
     if not out["difference_is_real"]:
         return "The versions do not differ by more than luck would give with these seeds." + how
     by = {
-        s: [r["title"] for r in out["reasons"] if r["status"] == s] for s in (SUPPORTED, UNCLEAR, RULED_OUT)
+        s: [r["title"] for r in out["reasons"] if r["status"] == s]
+        for s in (SUPPORTED, CARRIES, UNCLEAR, RULED_OUT)
     }
     if by[SUPPORTED]:
         text = "Supported: " + "; ".join(by[SUPPORTED]) + "."
+    elif by[CARRIES]:
+        text = "One change carries most of it: " + "; ".join(by[CARRIES] + by[UNCLEAR]) + "."
     elif by[UNCLEAR]:
         text = "One change carries most of it, but how it works is not shown: " + "; ".join(by[UNCLEAR]) + "."
     elif not out["reasons"]:
