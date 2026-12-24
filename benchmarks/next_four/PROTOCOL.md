@@ -141,6 +141,24 @@ what each change gave with 4 seeds. Both arms have the same files, and both may 
   first, by at least 0.005 on average and by more than 2 standard errors (`suite_advice.py sessions.jsonl` computes it).
 - One repair is allowed after the pilot, as for the others.
 
+**Pilot** (2 sessions, 2026-12-24): first choices gave 1.303 with the adviser at hand and 1.325 without (sums over 20 projects; the
+best possible is 1.70, the average rule 0.05). Neither session opened the skill or used the adviser. Asked outright to
+analyse a tidy table, Claude Code writes such an analysis by itself: similarity-weighted averages, checked by leaving
+projects out. So there is no room in that question, and rounds 1 to 4 of `advice` are not run.
+
+**Repaired once**, before anything that counts:
+
+- The question is now the one a user would ask (`--suite goal`): find a better recipe within 9 runs, with the notes of 24 other
+  projects in `brain/`. Nobody mentions an analysis, and there is no tidy table. What counts is the recipe it hands in.
+- The adviser also averages over similar setups, which was the idea of both sessions. On the trial projects its first
+  proposal rose from 1.14 to 1.33 (sum over 20). With notes from 6 or more setups, `brain check` points to it.
+
+**The test that counts**: 16 of the fresh projects in which some change gives at least 0.05 (chosen by lot, seed 5), 32 sessions. Before is
+the plugin with idea 1 and without a brain (f965c33); its sessions find the same notes. Trial: 4 of the earlier projects.
+
+- **Added if** the recipes that after hands in gain more over today's recipe, on 8 new seeds, by at least 0.01 on average and
+  with t above 1.75 over the 16 pairs (one-sided 5%). There is no second repair.
+
 ## Known limits
 
 - The author of the plugin wrote the tasks, on small networks and generated data, and chose cases with a clear answer.

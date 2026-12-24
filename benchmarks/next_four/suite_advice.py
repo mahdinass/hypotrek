@@ -13,6 +13,7 @@ import json
 import random
 import statistics as st
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -82,36 +83,47 @@ def log_rows(world: dict) -> list[dict]:
     ]
 
 
-def build(name: str, round_: int, folder: Path) -> None:
+def write_notes(earlier: list[dict], brain: Path) -> None:
+    """One note for every change in every earlier project, written by the tool itself."""
     sys.path.insert(0, str(HERE.parents[1] / "src"))
     from hypotrek.brain import base_log, save
     from hypotrek.why import check_plan, conclude
 
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, w in enumerate(earlier, 1):
+            log, results = Path(tmp) / f"e{i:02}.csv", Path(tmp) / f"r{i:02}.csv"
+            table(log, log_rows(w))
+            table(
+                results,
+                [
+                    {"run": k, "seed": s, "val_score": y}
+                    for k in CHANGES
+                    for s, y in enumerate(w["scores"][k])
+                ],
+            )
+            plan = check_plan(
+                {
+                    "question": f"Which changes help in project e{i:02}?",
+                    "metric": "val_score",
+                    "base": "base",
+                    "against": round(max(st.fmean(y) for y in w["scores"].values()), 4),
+                    "seeds": [0, 1, 2, 3],
+                    "reasons": [{"title": f"{k} helps", "run": k, "change": v} for k, v in CHANGES.items()],
+                }
+            )
+            save(plan, conclude(plan, [log, results]), w["setup"], brain, base_log([log], "base"))
+
+
+def build(name: str, round_: int, folder: Path) -> None:
     earlier, new = split(round_)
     folder.mkdir(parents=True)
     listed = "\n".join(f"- `{k}`: {v}" for k, v in CHANGES.items())
     text = README.format(earlier=EARLIER, new=NEW, changes=listed)
     (folder / "README.md").write_text(text, encoding="utf-8")
+    write_notes(earlier, folder / "brain")
     history = []
     for i, w in enumerate(earlier, 1):
-        log = folder / "history_logs" / f"e{i:02}.csv"
-        table(log, log_rows(w))
-        rows = [{"run": k, "seed": s, "val_score": y} for k in CHANGES for s, y in enumerate(w["scores"][k])]
-        results = folder / "results.csv"
-        table(results, rows)
-        plan = check_plan(
-            {
-                "question": f"Which changes help in project e{i:02}?",
-                "metric": "val_score",
-                "base": "base",
-                "against": round(max(st.fmean(y) for y in w["scores"].values()), 4),
-                "seeds": [0, 1, 2, 3],
-                "reasons": [{"title": f"{k} helps", "run": k, "change": v} for k, v in CHANGES.items()],
-            }
-        )
-        result = conclude(plan, [log, results])
-        save(plan, result, w["setup"], folder / "brain", base_log([log], "base"))
-        results.unlink()
+        table(folder / "history_logs" / f"e{i:02}.csv", log_rows(w))
         end = {k: round(st.fmean(c[-1][k] for c in w["base_log"]), 4) for k in ("train_loss", "val_loss")}
         end["val_score"] = round(st.fmean(w["scores"]["base"]), 4)
         history += [

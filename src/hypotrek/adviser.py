@@ -19,6 +19,7 @@ from hypotrek.causes import fmt
 
 FEW = 6  # below this many earlier setups a change is only given its average
 STRENGTHS = (3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 1e9)  # the last one is the plain average
+REACHES = (0.1, 0.2, 0.4, 0.8, 1.6, 100.0)  # how far a setup may be from today's and still count
 TRIES = 500  # shuffles behind the question whether a relation could be luck
 LUCK = 0.1
 COUNTERS = {"step", "epoch", "iteration", "time"}  # they say how long a run was, which the setup says already
@@ -104,6 +105,28 @@ def _expected(x: Any, y: Any, today: Any) -> tuple[float, float]:
     return best[1], best[0]
 
 
+def _alike(x: Any, y: Any, today: Any) -> float:
+    """The average gain, in which setups count more the more they are like today's. How much more is also tested."""
+    import numpy as np
+
+    spread = x.std(0)
+    keep = spread > 1e-9
+    if not keep.any():
+        return float(y.mean())
+    z = (x[:, keep] - x[:, keep].mean(0)) / spread[keep]
+    now = np.clip((today[keep] - x[:, keep].mean(0)) / spread[keep], -3, 3)
+    apart, away = ((z[:, None] - z[None]) ** 2).mean(2), ((z - now) ** 2).mean(1)
+    best = (math.inf, float(y.mean()))
+    for reach in REACHES:
+        weights = np.exp(-apart / reach)
+        np.fill_diagonal(weights, 0)
+        off = float(np.sum((weights @ y / (weights.sum(1) + 1e-300) - y) ** 2))
+        if off < best[0]:
+            w = np.exp(-(away - away.min()) / reach)
+            best = (off, float(w @ y / w.sum()))
+    return best[1]
+
+
 def _relation(names: list[str], x: Any, y: Any, today: Any) -> dict[str, Any] | None:
     """The fact that goes most clearly together with a gain, unless looking at this many facts would find one by luck."""
     import numpy as np
@@ -162,7 +185,8 @@ def advise(notes: list[dict[str, Any]], setup: dict[str, Any], log: dict[str, An
         }
         if len(tried) >= FEW:
             names, x = _table([_facts(n) for n in tried] + [_facts({"setup": setup, "log": log})])
-            found["expected"], found["off"] = _expected(x[:-1], y, x[-1])
+            by_rule, found["off"] = _expected(x[:-1], y, x[-1])
+            found["expected"] = (by_rule + _alike(x[:-1], y, x[-1])) / 2
             found["relation"] = _relation(names, x[:-1], y, x[-1])
         out.append(found)
     return sorted(out, key=lambda f: -f["expected"])

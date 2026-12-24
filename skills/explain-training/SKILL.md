@@ -39,7 +39,8 @@ python -m hypotrek.brain next --setup setup.json --log base.csv --metric val_sco
 recorded run folders). It learns from all notes which settings and which signs in the log go together with a gain from
 each change, and says what to expect today and how far off that usually is. `--map` writes the next reason map with the
 best proposals and what earlier maps say about each. Follow its order unless you know a fact that the notes do not hold, and
-say so if you depart from it. Its proposals are hypotheses: add your own ideas that nobody tried, test, and save again,
+say so if you depart from it. With few runs left, test the first proposals each alone, and skip `against`'s
+combined version: give the score you hope for instead. Its proposals are hypotheses: add your own ideas that nobody tried, test, and save again,
 so that the next map starts wiser. For many setups at once, call it for each.
 
 ## 1. Before a comparison: plan how you will know why

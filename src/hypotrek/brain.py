@@ -26,6 +26,7 @@ from hypotrek.errors import HypoTrekError
 HOLDS, RECHECK = "holds here", "check again"
 MARK = "<!-- hypotrek "
 MAX_NAMED = 6
+MANY = 6  # from this many other setups, the adviser can learn
 
 
 def read_setup(path: str | Path) -> dict[str, Any]:
@@ -134,6 +135,12 @@ def check(brain: str | Path, setup: dict[str, Any]) -> list[dict[str, Any]]:
 def report(found: list[dict[str, Any]]) -> str:
     if not found:
         return "No conclusions saved yet."
+    others = {json.dumps(n["setup"], sort_keys=True) for n in found if n["status"] == RECHECK}
+    if len(others) >= MANY:  # not a history of this project, but experience from many
+        here = [n for n in found if n["status"] == HOLDS]
+        asked = "Ask what they say about today's: python -m hypotrek.brain next --setup setup.json --log base.csv --metric NAME"
+        more = f"{len(found) - len(here)} more conclusions come from {len(others)} other setups. {asked}"
+        return "\n".join([*(f"- {_says(n)}. Holds here. ({n['file']})" for n in here), more])
     lines = []
     for n in found:
         lines.append(f"- {_says(n)}. {n['status'].capitalize()}. ({n['file']})")
