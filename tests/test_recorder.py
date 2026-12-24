@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -300,3 +302,34 @@ def test_half_precision_batches_are_not_called_bad(tmp_path: Path) -> None:
             optimizer.step()
     rows = [json.loads(line) for line in (tmp_path / "r" / "signals.jsonl").read_text().splitlines()]
     assert not any(r["bad_input_so_far"] for r in rows)
+
+
+CRASH = """
+import torch
+from hypotrek.recorder import Recorder
+
+model = torch.nn.Linear(4, 1)
+optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
+rec = Recorder("run", goal={"metric": "val_acc", "target": 0.9, "baseline": 0.5})
+rec.watch(model, optimizer)
+for i in range(30):
+    optimizer.zero_grad()
+    loss = model(torch.randn(8, 4)).square().mean()
+    loss.backward()
+    optimizer.step()
+    rec.log(i, train_loss=loss.item())
+    if i == END:
+        raise RuntimeError("out of memory")
+rec.finish()
+"""
+
+
+@pytest.mark.parametrize("end,status", [(99, "completed"), (20, "stopped")])
+def test_the_script_ends_with_a_verdict_even_after_a_crash(tmp_path: Path, end: int, status: str) -> None:
+    (tmp_path / "t.py").write_text(CRASH.replace("END", str(end)))
+    done = subprocess.run([sys.executable, "t.py"], cwd=tmp_path, capture_output=True, text=True)
+    assert done.stdout.count("HypoTrek: ") == 1 and "Next test:" in done.stdout
+    assert (tmp_path / "run" / "verdict.md").exists()
+    run = json.loads((tmp_path / "run" / "run.json").read_text())
+    assert run["status"] == status
+    assert done.returncode == (0 if status == "completed" else 1)

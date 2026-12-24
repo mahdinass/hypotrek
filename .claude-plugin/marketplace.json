@@ -1,0 +1,12 @@
+{
+  "name": "hypotrek",
+  "description": "HypoTrek: training runs that can explain themselves.",
+  "owner": { "name": "Mahdi", "url": "https://github.com/mahdinass" },
+  "plugins": [
+    {
+      "name": "hypotrek",
+      "source": "./",
+      "description": "Records why a PyTorch training run works or fails, and gives Claude the verdict before the next run."
+    }
+  ]
+}

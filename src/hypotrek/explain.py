@@ -296,4 +296,52 @@ def write_note(path: str | Path) -> tuple[dict[str, Any], Path]:
     return result, note
 
 
-__all__ = ["compare", "explain", "fmt", "load", "preflight", "to_markdown", "write_note"]
+def summary(result: dict[str, Any], note: str | Path) -> str:
+    """A few lines for the end of a training log, where whoever started the run will look."""
+    out = [f"HypoTrek: {result['verdict']}. {result['meaning']}"]
+    for f in result["causes"] or result["warnings"]:
+        out.append(
+            f"  {'Cause' if result['causes'] else 'But look at this'}: {f['title']}. {' '.join(f['evidence'])}"
+        )
+    if not result["causes"] and result["still_possible"]:
+        out.append("  Still possible: " + "; ".join(f["title"] for f in result["still_possible"]) + ".")
+    if result["next_test"]:
+        out.append(f"  Next test: {result['next_test']}")
+    return "\n".join([*out, f"  Evidence: {note}"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``python -m hypotrek.explain``: the same as the command line tool, without its dependencies."""
+    import argparse
+    import sys
+
+    p = argparse.ArgumentParser(prog="python -m hypotrek.explain", description=__doc__)
+    p.add_argument("run", nargs="+", help="Folder of a recorded run")
+    p.add_argument("--good", nargs="+", help="Good runs to compare with")
+    p.add_argument(
+        "--preflight", action="store_true", help="Before the long run: what could not be explained?"
+    )
+    args = p.parse_args(argv)
+    try:
+        if args.good:
+            print(json.dumps(compare(args.run, args.good), indent=2))
+            return 0
+        for run in args.run:
+            if args.preflight:
+                out = preflight(run)
+                print("Ready." if out["ready"] else "Add before the long run:")
+                for a in out["add_before_running"]:
+                    print(f"  - {a['how']}")
+            else:
+                result, _ = write_note(run)
+                print(to_markdown(result, Path(run).name))
+    except HypoTrekError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+__all__ = ["compare", "explain", "fmt", "load", "preflight", "summary", "to_markdown", "write_note"]
+
+if __name__ == "__main__":
+    raise SystemExit(main())

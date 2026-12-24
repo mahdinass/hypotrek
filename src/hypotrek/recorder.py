@@ -16,6 +16,7 @@ Steps are sampled more and more sparsely, and sampling pauses while it would exc
 
 from __future__ import annotations
 
+import atexit
 import json
 import math
 import os
@@ -102,10 +103,12 @@ class Recorder:
         budget: float = 0.03,
         grace: float = 2.0,
         snapshots: bool = True,
+        report: bool = True,
     ):
         """``goal`` names the metric that decides success: ``metric``, ``better`` ("higher" or
         "lower"), and optionally ``target`` and ``baseline`` (the score of a trivial predictor). ``budget`` is the
-        share of the run's time that recording may take, after ``grace`` seconds are used up."""
+        share of the run's time that recording may take, after ``grace`` seconds are used up. With
+        ``report``, finishing writes the verdict to ``verdict.md`` and prints a summary."""
         self.path = Path(path)
         if (self.path / "run.json").exists():
             raise FileExistsError(f"{self.path} already holds a recorded run; use a new folder per run")
@@ -113,6 +116,7 @@ class Recorder:
         self.budget = budget
         self.grace = grace
         self.snapshots = snapshots
+        self.report = report
         self._watched: list[_Watched] = []
         self._started = time.perf_counter()
         self._spent = 0.0
@@ -134,6 +138,9 @@ class Recorder:
         self._metrics = open(self.path / "metrics.jsonl", "a", encoding="utf-8")  # noqa: SIM115
         self._signals = open(self.path / "signals.jsonl", "a", encoding="utf-8")  # noqa: SIM115
         self._write_run()
+        # A script that crashes or forgets finish() still leaves a run that can be explained.
+        self._pid = os.getpid()
+        atexit.register(self._at_exit)
 
     # ------------------------------------------------------------------ public
     def watch(self, model: Any, optimizer: Any, name: str | None = None) -> None:
@@ -212,6 +219,21 @@ class Recorder:
         self._write_run()
         self._metrics.close()
         self._signals.close()
+        atexit.unregister(self._at_exit)
+        if self.report:
+            self._report()
+
+    def _at_exit(self) -> None:
+        if os.getpid() == self._pid:  # not in a forked data worker
+            self.finish("stopped", "the script ended before finish() was called")
+
+    def _report(self) -> None:
+        try:
+            from hypotrek.explain import summary, write_note
+
+            print(summary(*write_note(self.path)), flush=True)
+        except Exception as e:  # a training run must never fail because of its report
+            print(f"HypoTrek could not explain this run: {type(e).__name__}: {e}", file=sys.stderr)
 
     def __enter__(self) -> Recorder:
         return self

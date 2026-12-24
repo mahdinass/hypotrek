@@ -1,0 +1,188 @@
+"""Claude Code hooks for HypoTrek. Standard library only, and never a reason for a command to fail.
+
+SessionStart: put this plugin's ``src`` on PYTHONPATH, so ``from hypotrek.recorder import Recorder``
+works in any environment that has PyTorch, with nothing to install.
+
+PreToolUse (Bash): the first time a session launches a PyTorch training script that records nothing,
+hold the command and say what to add. The same command passes the second time. A note after the run
+would come too late: by then the evidence is gone.
+
+Set HYPOTREK_HOOK=off to switch the hold off.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shlex
+import sys
+import tempfile
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parent.parent / "src"
+MAX_FILES, MAX_BYTES = 40, 400_000
+WRAPPERS = {
+    "uv",
+    "poetry",
+    "pipenv",
+    "conda",
+    "nohup",
+    "time",
+    "env",
+    "nice",
+    "sudo",
+    "timeout",
+    "exec",
+    "srun",
+}
+IMPORT = re.compile(r"^\s*(?:from\s+([.\w]+)\s+import\s+([\w, ]+)|import\s+([\w., ]+))", re.M)
+
+HELD = """HypoTrek held this command once. {script} trains a PyTorch model, but nothing in it records \
+the signals that would explain a poor result, and they cannot be recovered after the run.
+
+If the result matters or the run takes more than about a minute, add the recorder first (skill \
+hypotrek:explain-training has the details):
+
+    from hypotrek.recorder import Recorder   # already importable in this session
+    rec = Recorder("runs/<new-name>", goal={{"metric": "val_acc", "better": "higher", "target": 0.9, \
+"baseline": 0.5}})
+    rec.watch(model, optimizer)              # before the loop
+    rec.log(step, train_loss=loss.item())    # in the loop; also val_loss and the goal's metric
+    rec.finish()                             # prints the verdict
+
+For a quick smoke test, or if the user does not want this, run the same command again and it will go \
+through."""
+
+
+def session_start() -> None:
+    env_file = os.environ.get("CLAUDE_ENV_FILE")
+    if not env_file:
+        return
+    paths = [str(SRC), *[p for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]]
+    value = os.pathsep.join(dict.fromkeys(paths))
+    with open(env_file, "a", encoding="utf-8") as f:
+        f.write(f"export PYTHONPATH={shlex.quote(value)}\n")
+
+
+def scripts_in(command: str, cwd: Path) -> list[Path]:
+    """The Python files that a shell command runs, as far as reading it can tell."""
+    found = []
+    for part in re.split(r"&&|\|\||[;\n|]", command):
+        try:
+            words = shlex.split(part, posix=os.name != "nt")
+        except ValueError:
+            words = part.split()
+        words = [w.strip("\"'") for w in words]
+        if words[:1] == ["cd"] and len(words) > 1:
+            cwd = cwd / Path(words[1]).expanduser()
+            continue
+        runner = next(
+            (
+                i
+                for i, w in enumerate(words)
+                if re.fullmatch(
+                    r"(python[\d.]*|torchrun|accelerate|deepspeed)(\.exe)?", re.split(r"[/\\]", w)[-1]
+                )
+            ),
+            None,
+        )
+        first = next((w for w in words if not re.match(r"\w+=", w)), "")
+        if runner and words[runner] != first and first not in WRAPPERS:
+            continue  # the words are an argument, as in echo "python train.py"
+        if runner is None or "--help" in words or "-h" in words:
+            continue
+        rest = words[runner + 1 :]
+        for i, w in enumerate(rest):
+            if w == "-c":
+                break
+            if w == "-m" and i + 1 < len(rest) and not rest[i + 1].startswith("torch"):
+                base = cwd / Path(*rest[i + 1].split("."))
+                target = next(
+                    (p for p in (base.with_suffix(".py"), base / "__main__.py") if p.is_file()), None
+                )
+            elif w.endswith(".py"):
+                target = cwd / Path(w).expanduser()
+            else:
+                continue
+            if target is not None and target.is_file():
+                found.append(target.resolve())
+            break
+    return found
+
+
+def source_of(script: Path, cwd: Path) -> str:
+    """The script and the project files it imports: the loop often lives in another module."""
+    text, queue, seen = [], [script], set()
+    while queue and len(seen) < MAX_FILES:
+        path = queue.pop(0)
+        if path in seen:
+            continue
+        seen.add(path)
+        try:
+            if path.stat().st_size > MAX_BYTES:
+                continue
+            code = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        text.append(code)
+        for origin, names, plain in IMPORT.findall(code):
+            modules = [m.strip().split(" ")[0] for m in plain.split(",")] if plain else [origin]
+            modules += [f"{origin}.{n.strip().split(' ')[0]}" for n in names.split(",")] if origin else []
+            for m in modules:
+                dots = len(m) - len(m.lstrip("."))
+                roots = [path.parents[dots - 1]] if 0 < dots <= len(path.parents) else [script.parent, cwd]
+                parts = [p for p in m.split(".") if p]
+                for root in roots:
+                    base = root.joinpath(*parts)
+                    queue += [
+                        p for p in (base.with_suffix(".py"), base / "__init__.py") if parts and p.is_file()
+                    ]
+    return "\n".join(text)
+
+
+def trains_unrecorded(code: str) -> bool:
+    trains = "torch" in code and re.search(r"\.backward\(", code) and re.search(r"\.step\(", code)
+    return bool(trains) and "hypotrek" not in code
+
+
+def before_command(event: dict) -> dict | None:
+    if os.environ.get("HYPOTREK_HOOK", "").lower() == "off":
+        return None
+    command = (event.get("tool_input") or {}).get("command") or ""
+    cwd = Path(event.get("cwd") or os.getcwd())
+    for script in scripts_in(command, cwd):
+        if not trains_unrecorded(source_of(script, cwd)):
+            continue
+        key = hashlib.sha256(f"{event.get('session_id')}|{script}".encode()).hexdigest()[:24]
+        mark = Path(tempfile.gettempdir()) / "hypotrek-hook" / key
+        if mark.exists():
+            continue
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.touch()
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": HELD.format(script=script.name),
+            }
+        }
+    return None
+
+
+def main() -> None:
+    event = json.load(sys.stdin)
+    if event.get("hook_event_name") == "SessionStart":
+        session_start()
+    elif event.get("hook_event_name") == "PreToolUse":
+        out = before_command(event)
+        if out:
+            print(json.dumps(out))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as e:  # a broken hook must never stand between the user and their command
+        print(f"HypoTrek hook skipped: {type(e).__name__}: {e}", file=sys.stderr)

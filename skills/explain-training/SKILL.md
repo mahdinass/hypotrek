@@ -1,0 +1,68 @@
+---
+name: explain-training
+description: Use when writing, launching, tuning or debugging a PyTorch training script, before any run that takes more than about a minute, and whenever a trained model does worse than hoped or the user asks why. Adds the tracking that explains a poor result, then reads the verdict before the next change.
+---
+
+# Training runs that can explain themselves
+
+An ordinary log (a loss and a score) rarely says why a model failed, and the missing measurements
+cannot be recovered afterwards. So record first, train second, and change the model only on evidence.
+
+## 1. Before the run: add the recorder
+
+```python
+from hypotrek.recorder import Recorder
+
+rec = Recorder(
+    "runs/gru-lr1e-3",  # a new folder for every run
+    config={"lr": 1e-3, "width": 64},
+    goal={"metric": "val_r2", "better": "higher", "target": 0.9, "baseline": 0.0},
+)
+rec.watch(model, optimizer)               # once, after creating the optimizer; once per model
+...
+rec.log(step, train_loss=loss.item())     # in the loop, every few steps
+rec.log(step, val_loss=vl, val_r2=r2)     # at each evaluation
+rec.finish()                              # writes verdict.md and prints a summary
+```
+
+- Take `target` from the user's aim. If there is none, ask or say which you assumed.
+- `baseline` is the score of a trivial predictor: the majority class share, or 0 for R². Never guess it
+  when you can compute it.
+- Use exactly the names `train_loss` and `val_loss`.
+- Call the model as `model(x)`, and evaluate under `torch.no_grad()`, or those checks see nothing.
+- Layers kept fixed on purpose: `config={"frozen_on_purpose": True}`.
+
+The import works in this session without installing anything. If the user will run the script outside
+Claude Code, tell them that it needs the `hypotrek` package, and do not leave them with a script that
+fails to import.
+
+## 2. Before a long run: check for blind spots
+
+Do a trial of a few hundred updates into its own folder, then:
+
+```bash
+python -m hypotrek.explain --preflight runs/trial
+```
+
+Add what it asks for before starting the long run.
+
+## 3. After the run: read the verdict before changing anything
+
+`finish()` prints it. For all the evidence, read `runs/<name>/verdict.md`, or run
+`python -m hypotrek.explain runs/<name>`.
+
+- **explained**: the best match, not proof. Do the "next test" first. It is usually far cheaper than a
+  full run. Then fix that one thing and change nothing else.
+- **open**: do not pick a favourite. Do the test that separates what is left.
+- **unknown**: the reason is outside what HypoTrek knows. Say so, and investigate the data and the code.
+- **worked**, with a warning: tell the user about the bug anyway.
+
+A verdict is about signals, not code. Compare it with the script: if they disagree, say so.
+
+## 4. Before proposing the next run: do not repeat a failure
+
+Read the earlier verdicts, for example `grep -H "^causes\|^verdict" runs/*/verdict.md`. If an idea
+failed before, say what is different this time.
+
+For seeds or settings that should behave alike but do not:
+`python -m hypotrek.explain runs/weak --good runs/a runs/b`. Its results are leads, not causes.
