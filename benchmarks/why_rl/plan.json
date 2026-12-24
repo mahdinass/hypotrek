@@ -1,0 +1,38 @@
+{
+ "question": "Why does the 8x256 agent learn faster with InputNorm?",
+ "setup": "SAC on HalfCheetah with the ELE680 project's code, 20,000 steps on a CPU, 4 seeds per version.",
+ "metric": "eval_return",
+ "better": "higher",
+ "use": "mean",
+ "worse": "naive",
+ "best": "both",
+ "seeds": [
+  10,
+  11,
+  12,
+  13
+ ],
+ "reasons": [
+  {
+   "title": "The critics learn better from evenly scaled states",
+   "log": "critic_fit",
+   "expect": "higher",
+   "run": "critic",
+   "change": "Only the critics get normalized states"
+  },
+  {
+   "title": "The actor learns better from evenly scaled states",
+   "log": "action_spread",
+   "expect": "higher",
+   "run": "actor",
+   "change": "Only the actor gets normalized states"
+  },
+  {
+   "title": "Raw states are so large that the critics overlook the action",
+   "log": "action_effect",
+   "expect": "higher",
+   "run": "action",
+   "change": "Raw states, with the action scaled up for the critics"
+  }
+ ]
+}

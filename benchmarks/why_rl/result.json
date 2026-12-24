@@ -1,0 +1,86 @@
+{
+ "question": "Why does the 8x256 agent learn faster with InputNorm?",
+ "setup": "SAC on HalfCheetah with the ELE680 project's code, 20,000 steps on a CPU, 4 seeds per version.",
+ "difference_is_real": true,
+ "scores": {
+  "naive": {
+   "10": 770.1964277207744,
+   "11": 586.9832950943972,
+   "12": 573.1534392413552,
+   "13": 465.8764464570141
+  },
+  "both": {
+   "10": 1500.3760512376175,
+   "11": 1253.2413415493604,
+   "12": 1578.1324561826657,
+   "13": 1494.8623301762393
+  },
+  "critic": {
+   "10": 1936.8843203016347,
+   "11": 912.7493259599843,
+   "12": 1275.789856972608,
+   "13": 1131.3235757431764
+  },
+  "actor": {
+   "10": 539.4913949906557,
+   "11": 177.73785819391864,
+   "12": 627.9727617961138,
+   "13": 730.8035292627742
+  },
+  "action": {
+   "10": 524.8269961185143,
+   "11": 951.7454022031658,
+   "12": 497.1849469228307,
+   "13": 689.0336412290494
+  }
+ },
+ "problems": [],
+ "reasons": [
+  {
+   "title": "The critics learn better from evenly scaled states",
+   "log": "critic_fit",
+   "expect": "higher",
+   "run": "critic",
+   "change": "Only the critics get normalized states",
+   "status": "supported",
+   "because": "This change alone gave 83% of the difference, and critic_fit changed as expected (0.945 to 0.95).",
+   "signal": {
+    "with_change": 0.9501662336396597,
+    "without": 0.9447828976194917,
+    "as_expected": true
+   },
+   "share": 0.8338780687004227
+  },
+  {
+   "title": "The actor learns better from evenly scaled states",
+   "log": "action_spread",
+   "expect": "higher",
+   "run": "actor",
+   "change": "Only the actor gets normalized states",
+   "status": "ruled out as the main reason",
+   "because": "This change alone gave -9% of the difference, and action_spread changed as expected (0.565 to 0.576).",
+   "signal": {
+    "with_change": 0.5763270881005156,
+    "without": 0.5645873841742286,
+    "as_expected": true
+   },
+   "share": -0.09334299916031541
+  },
+  {
+   "title": "Raw states are so large that the critics overlook the action",
+   "log": "action_effect",
+   "expect": "higher",
+   "run": "action",
+   "change": "Raw states, with the action scaled up for the critics",
+   "status": "ruled out as the main reason",
+   "because": "This change alone gave 8% of the difference, and action_effect changed as expected (0.138 to 0.187).",
+   "signal": {
+    "with_change": 0.18709665834903716,
+    "without": 0.1379074903825919,
+    "as_expected": true
+   },
+   "share": 0.07771139756080557
+  }
+ ],
+ "conclusion": "Supported: The critics learn better from evenly scaled states. Ruled out as the main reason: The actor learns better from evenly scaled states; Raw states are so large that the critics overlook the action."
+}

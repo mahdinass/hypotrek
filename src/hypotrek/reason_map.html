@@ -16,6 +16,7 @@ header{background:var(--sky);color:var(--onsky);padding-block:28px 22px}
 h1,h2,h3{font-family:Outfit,system-ui,sans-serif;font-weight:600;line-height:1.15;margin:0}
 h1{font-size:clamp(28px,4.4vw,42px);max-width:24ch;text-wrap:balance}
 h2{font-size:22px;margin:32px 0 12px}
+header p{margin:10px 0 0;max-width:70ch}header p:empty{display:none}
 nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
 nav button{font:600 16px/1.2 Inter,system-ui,sans-serif;min-height:44px;padding:8px 16px;border-radius:22px;border:2px solid var(--onsky);background:none;color:inherit;cursor:pointer}
 nav button[aria-pressed=true]{background:var(--onsky);color:var(--sky)}
@@ -42,7 +43,7 @@ code{font:500 15px/1.4 ui-monospace,Menlo,Consolas,monospace}
 </style>
 </head>
 <body>
-<header><h1 id="q"></h1><nav aria-label="State of the map" id="states"></nav></header>
+<header><h1 id="q"></h1><p id="setup"></p><nav aria-label="State of the map" id="states"></nav></header>
 <main>
 <p id="say" aria-live="polite"></p>
 <h2>Possible reasons</h2>
@@ -59,6 +60,7 @@ const NAMES = ['With an ordinary log', 'With the map', ...(R ? ['After the runs'
 const LOOK = {supported: 'yes', 'ruled out as the main reason': 'out'};
 let state = NAMES.length - 1;
 $('q').textContent = P.question;
+$('setup').textContent = P.setup ?? '';
 
 const last = (r, i) => {
   if (state === 0) return ['no', 'Stays a guess', 'Nothing in an ordinary log separates this reason from the others.'];

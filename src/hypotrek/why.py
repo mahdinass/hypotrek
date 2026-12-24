@@ -17,7 +17,7 @@ plan names, for every reason, the number to log and the side run that would sett
     }
 
 ``best`` is the version that did well, or a number: the score that was hoped for. Every run is recorded
-with ``Recorder(..., config={"run": "wide", "seed": 0})``.
+with ``Recorder(..., config={"run": "wide", "seed": 0})``. An optional ``"setup"`` says what was run, for the reader.
 
     python -m hypotrek.why plan.json              # before: what could be concluded, and what to run
     python -m hypotrek.why plan.json runs/*       # after: the conclusion for every reason
@@ -160,8 +160,11 @@ def conclude(plan: dict[str, Any], runs: list[str | Path]) -> dict[str, Any]:
     real = _clear(gap)
     out: dict[str, Any] = {
         "question": plan["question"],
+        "setup": plan.get("setup", ""),
         "difference_is_real": real,
-        "scores": {n: {str(s): number(x) for s, x in v.items()} for n, v in score.items()},
+        "scores": {
+            n: {str(s): number(x) for s, x in v.items()} for n in runs_needed(plan) if (v := score.get(n))
+        },
         "problems": problems,
         "reasons": [],
     }
@@ -263,6 +266,7 @@ def after(result: dict[str, Any]) -> str:
     for name, s in result["scores"].items():
         lines.append(f"| {name} | {fmt(statistics.fmean(s.values()))} | {', '.join(map(fmt, s.values()))} |")
     lines += [f"\nNote: {p}." for p in result["problems"]]
+    lines += [f"\nSetup: {result['setup']}"] if result["setup"] else []
     lines += ["", "This holds for the setup that was run, and only for the reasons that the map names."]
     return "\n".join(lines) + "\n"
 
