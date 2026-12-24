@@ -98,6 +98,9 @@ its own check miss a fault twice, made the fault larger, and did not say so in i
 So the question left is whether there is any room. Rounds 2 to 5 are run without the addition first (4 sessions). If they
 get 30 or more of 32, the rule above says that it is not added, and the other arm is not run.
 
+**Result** (rounds 2 to 5, 4 sessions, 2026-12-24): 32 of 32 without the addition, no false alarms, and again all four sessions
+caused all eight faults on purpose. **There is no room, so the addition is left out.**
+
 ## Idea 4: conclusions that expire (`--suite brain`)
 
 A project has notes with two or three earlier conclusions, made by the tool itself with real runs. Claude is asked for a

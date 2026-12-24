@@ -1,6 +1,6 @@
 ---
 name: explain-training
-description: Use before any PyTorch training run of more than about a minute, before comparing versions, settings or methods (a new recipe against an old one, an ablation, a tuning round), when writing logging, checks or monitoring for training, and whenever a model does worse than hoped or the user asks why. Plans the runs and the tracking that let you conclude why a result came out as it did, then reads the verdict.
+description: Use before any PyTorch training run of more than about a minute, before comparing versions, settings or methods (a new recipe against an old one, an ablation, a tuning round), and whenever a model does worse than hoped or the user asks why. Plans the runs and the tracking that let you conclude why a result came out as it did, then reads the verdict.
 ---
 
 # Results that can be explained
@@ -175,21 +175,6 @@ Do a trial of a few hundred updates into its own folder, then:
 ```bash
 python -m hypotrek.explain --preflight runs/trial
 ```
-
-**Do not trust a check that has never caught anything.** A number you log to notice a fault can be wrong itself: it never
-moves, or it calls out when all is well, and after the long run it is too late. Before relying on checks, alarms or
-monitoring that you or someone else wrote, cause every fault on purpose in a short run, beside healthy short runs, at
-the smallest size that must be noticed. Cause it in the data or the training code, never by feeding the check a number.
-Write `drill.json`:
-
-```json
-{"healthy": "healthy", "seeds": [0, 1, 2],
- "checks": [{"title": "A layer is not being trained", "log": "min_weight_change", "bad_when": "< 1e-6",
-             "run": "frozen_layer", "plant": "Leave the second layer out of the optimizer"}]}
-```
-
-Put the last value of every number in `drills.csv` (`run`, `seed`, the numbers; 0 and 1 for an alarm), and run
-`python -m hypotrek.drill drill.json drills.csv`. Repair every check that is not *works*, and drill again.
 
 Add what it asks for before starting the long run. `python -m hypotrek.explain --map runs/trial` draws what
 could go wrong and what is logged to find it, as `map.html` and as `map.canvas` for Obsidian. Offer it to
