@@ -468,7 +468,7 @@ def after(result: dict[str, Any]) -> str:
     for r in result["reasons"]:
         alone = r.get("alone")
         does = (
-            f" Alone it {alone['effect']}, by {fmt(alone['by'])}."
+            f" This side run {alone['effect']} compared with the base version, by {fmt(alone['by'])}."
             if alone and alone["effect"] in (HELPS, HURTS)
             else ""
         )

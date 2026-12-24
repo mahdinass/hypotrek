@@ -96,8 +96,12 @@ def check(brain: str | Path, setup: dict[str, Any]) -> list[dict[str, Any]]:
     out = []
     for n in notes(brain):
         then = n["setup"]
-        differs = {k: (then.get(k), setup.get(k)) for k in {**then, **setup} if then.get(k) != setup.get(k)}
-        out.append({**n, "status": RECHECK if differs else HOLDS, "differs": differs})
+        differs = {k: (then[k], setup[k]) for k in then if k in setup and then[k] != setup[k]}
+        missing = sorted(
+            then.keys() ^ setup.keys()
+        )  # described only then or only now, so nobody can compare it
+        status = RECHECK if differs or not then.keys() & setup.keys() else HOLDS
+        out.append({**n, "status": status, "differs": differs, "missing": missing})
     settled = {n["run"] for n in out if n["status"] == HOLDS}
     out = [n for n in out if n["status"] == HOLDS or n["run"] not in settled]  # tested again since
     return sorted(out, key=lambda n: (n["status"] == HOLDS, len(n["differs"])))
@@ -113,13 +117,18 @@ def report(found: list[dict[str, Any]]) -> str:
             named = [f"{k} was {a}, now {b}" for k, (a, b) in list(n["differs"].items())[:MAX_NAMED]]
             more = len(n["differs"]) - len(named)
             lines.append(f"  Changed since: {'; '.join(named)}{f'; and {more} more' if more else ''}.")
+        if n["missing"]:
+            lines.append(f"  Cannot be compared, described only then or only now: {', '.join(n['missing'])}.")
     old = [n for n in found if n["status"] == RECHECK]
     if old:
         lines.append(
-            f"\n{len(old)} of {len(found)} were concluded in another setup. Treat them as guesses: before building on "
-            "one, or leaving something out because of one, run today's base version with and without that change, at "
-            "least 3 seeds each, and save the new conclusion."
+            f"\n{len(old)} of {len(found)} were concluded in another setup, so nobody knows today. Settle them first, "
+            "with these reasons in why.json and 3 seeds each. Keep the noted value, or the answer is about something "
+            "else. If a change is already in today's version, run that version without it and turn the title around."
         )
+        for r in {n["run"]: n for n in old}.values():
+            reason = {"title": f"{r['run']} still matters today", "run": r["run"], "change": r["change"]}
+            lines.append("  " + json.dumps(reason, ensure_ascii=False))
     return "\n".join(lines)
 
 

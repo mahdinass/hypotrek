@@ -23,9 +23,10 @@ python -m hypotrek.brain check --setup setup.json
 ```
 
 - **holds here**: use it, and do not spend runs on it again.
-- **check again**: something changed since. It is a guess now, also when it says that something does *not* work. If you
-  want to build on it or leave something out because of it, test it first in today's setup, with and without the change.
-  Settings that are in today's version only because of such a conclusion need the same test.
+- **check again**: something changed since. It is a guess now, also when it says that something does *not* work, and the
+  team still believes it. So settle these before trying anything new: put the reasons that the command prints into the
+  `why.json` of step 1, with the noted value, not a milder one. A change that is already in today's version is tested
+  by running that version without it. Then look for new ideas, starting from what turned out to help today.
 
 ## 1. Before a comparison: plan how you will know why
 

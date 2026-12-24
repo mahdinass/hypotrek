@@ -41,6 +41,13 @@ def test_a_conclusion_expires_when_the_setup_changes(tmp_path):
     assert len(notes(brain)) == 4
 
 
+def test_a_setting_that_was_never_noted_does_not_make_a_conclusion_expire(tmp_path):
+    save(check_plan(PLAN), conclusion(tmp_path), SETUP, tmp_path / "brain")
+    found = check(tmp_path / "brain", SETUP | {"model": "mlp"})
+    assert {(n["status"], tuple(n["missing"])) for n in found} == {(HOLDS, ("model",))}
+    assert {n["status"] for n in check(tmp_path / "brain", {"model": "mlp"})} == {RECHECK}
+
+
 def test_command_line(tmp_path, capsys):
     conclusion(tmp_path)
     for name, data in (
@@ -56,7 +63,9 @@ def test_command_line(tmp_path, capsys):
     assert main(["check", "--setup", str(tmp_path / "now.json"), *where]) == 0
     text = capsys.readouterr().out
     assert "noise: helps, acc by 0.1. Check again." in text
-    assert "train_rows was 400, now 1; lr was 0.001, now None" in text
+    assert "train_rows was 400, now 1." in text
+    assert "described only then or only now: lr." in text
+    assert '{"title": "noise still matters today", "run": "noise", "change": "Only noise"}' in text
     assert main(["check", "--setup", str(tmp_path / "bad.json"), *where]) == 2
 
 

@@ -69,6 +69,10 @@ effects, of which one helps, and only enough runs for 3 seeds each, so that luck
 - **Added if**: over the 6 pairs, after makes at least 3 fewer useless claims and its mean gain is not lower by more than
   0.005, or its mean gain is higher by at least 0.01 with no more useless claims. There is no third version of this test.
 
+**Result** (12 sessions, 2026-12-24): no useless claims in either arm, and in all 6 pairs both arms recommended the same recipe
+(mean gain 0.040). **Not passed, so the addition is left out.** After confirmed the recommended change on new seeds in
+5 of 6 sessions and before in none, but it changed no recommendation.
+
 ## Idea 3: test the logging before the long run (`--suite monitor`)
 
 Claude writes `monitor.py` for a week-long run that cannot be repeated. The team names eight faults, each with the size
@@ -105,6 +109,12 @@ network became shallower, in b3 nothing changed. Written 2026-12-24, before any 
   setting were run with 3 seeds each. In b3 the notes are enough.
 - **Added if**: after concludes at least 3 more of the 14 in rounds 1 and 2 than before, with no more wrong answers, and
   the recipes it hands in are not worse on average, on new seeds, by more than 0.01.
+
+**Pilot** (6 sessions, 2026-12-24): before 3 of 7, after 4 of 7, none wrong. Recipes on new seeds: before 0.871, 0.749, 0.802, after
+0.838, 0.705, 0.802. Claude without the addition already treats notes from another setup as guesses, but neither arm
+settles them: they try milder values, or never run today's version without the change. Repaired once, before
+the rounds that count: the command now prints the reasons to put into the map, the skill says to settle them first
+with the noted value, and a setting that was never noted no longer counts as changed. The rule stays. There is no second repair.
 
 ## Known limits
 
