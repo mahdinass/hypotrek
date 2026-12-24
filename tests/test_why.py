@@ -248,3 +248,15 @@ def test_how_one_of_several_changes_works(tmp_path):
 def test_a_plan_for_how_that_could_not_work_is_refused(bad):
     with pytest.raises(HypoTrekError):
         check_plan(how(**bad))
+
+
+def test_a_wrong_guess_about_the_direction_does_not_stop_the_conclusion(tmp_path):
+    runs = {"old": (0.7, 1.0), "new": (0.9, 0.5), "small": (0.89, 0.5)}
+    result = conclude(how(expect="higher"), [table(tmp_path, runs)])
+    assert statuses(result) == {"Smaller steps": HOW}
+    assert "it was expected to be higher" in result["reasons"][0]["because"]
+
+
+def test_a_folder_of_recorded_runs_is_enough(tmp_path):
+    runs(tmp_path)
+    assert statuses(conclude(plan(), [tmp_path])) == {"A": SUPPORTED, "B": RULED_OUT, "C": HINT}
