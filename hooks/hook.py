@@ -57,6 +57,9 @@ plan now, as why.json in the project folder (skill hypotrek:explain-training, st
 
     python -m hypotrek.why why.json          # checks the plan and counts the runs
 
+If you are making one model better over many runs, there is nothing to plan side runs for yet: follow "Improving a \
+model" in the same skill, which makes the runs of the search answer the why as well.
+
 """
 
 RECORDER = """If it is a single run whose result matters, add the recorder (step 2 of the skill):

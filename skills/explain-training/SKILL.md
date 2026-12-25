@@ -10,6 +10,7 @@ cannot be recovered afterwards. So plan first, train second, and change the mode
 
 - **Comparing versions, settings or methods?** Do step 1. If the runs already log their scores, that is enough
   and step 2 is optional.
+- **Making one model better over many runs?** Do "Improving a model" at the end of step 1.
 - **A single model?** Start at step 2.
 
 ## 0. First: what does this project already know?
@@ -114,6 +115,28 @@ Put the conclusion in your report, also when nobody asked for it.
 
 Then save it for the next session: `python -m hypotrek.brain save why.json results.csv --setup setup.json`, where the
 setup describes the base version of this plan.
+
+### Improving a model over many runs
+
+Here the versions are not known beforehand, so do not plan side runs for a recipe that you have not found yet. Let the
+runs of the search answer the why as well:
+
+1. **Search with about 60% of the runs.** Start from today's version, and from then on change *one thing at a time in
+   the best version so far*. A thing is one setting, or a few that make no sense apart; give each a switch, so that it can
+   be taken out again. Every step is then a clean comparison. One seed is enough while the differences are clearly larger
+   than between seeds; run today's version with 3 to know. Look wide before you tune: what the model sees, what the target
+   is, how the loss weighs errors compared with the score, and how long it trains usually give more than its size.
+2. **Try a failed idea again** when the best version has changed much. An input that hurts a short training can be
+   what a longer one needs, so "it did not help" holds only for the version it was tried in.
+3. **Then take every change out of the best version, one at a time.** What is not missed goes out of the recipe: it
+   was luck, and it makes the model worse on new data more often than better. This is a plan like the one above: `why.json`
+   with `"base": "best"`, `"against": "start"`, and a reason with the run `best_without_x` for each change. Runs of the
+   search that are the same recipe count, so add only the seeds that are missing.
+4. **Use what is left to know what the changes do alone** in today's version, the most important first.
+
+When the rows belong to units such as patients, machines or batteries, look at the units too: a change that lowers the mean
+error but makes it worse for half of them is weak evidence, however many seeds agree. Report for each change what
+it does alone and what is lost without it. If the two differ, the changes work together: say with which.
 
 ## 2. Before a single run: add the recorder
 
