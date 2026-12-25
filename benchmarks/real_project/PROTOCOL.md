@@ -32,8 +32,8 @@ standard errors of that line both words are accepted.
    everything in one change; a change that holds every setting counts for nothing.
 
 **Rounds.** Round 0 is a trial on the batteries of XJTU. It may show faults in the plugin or the test, which are then repaired and written
-down here, and the trial is run again. The test that counts is rounds 1, 2 and 3 on the other three laboratories, HUST, MIT and TJU, each round with
-another division of the batteries: 9 pairs, 18 sessions. Nothing changes between them.
+down here, and the trial is run again. The test that counts is rounds 1 to 4 on the other three laboratories, HUST, MIT and TJU, each round with
+another division of the batteries: 12 pairs, 24 sessions, with the plugin at b0a148f. Nothing changes between them.
 
 **Trial 1** (2 sessions, 2026-12-25, plugin 0b12073, suite 190cf0d, XJTU round 0).
 
@@ -73,13 +73,25 @@ apart. The suite is unchanged.
 
 **Trial 3**: XJTU rounds 4, 5 and 6, both arms, 6 sessions. It decides nothing about the result.
 
-Changed before the test that counts: it gets a third round, so 9 pairs and 18 sessions, because the gain differs much between divisions
+**Result of trial 3** (6 sessions, 2026-12-25, plugin b0a148f, suite 3c0c074):
+
+| | Claude alone | With HypoTrek |
+|---|---|---|
+| Round 4 | 5.2%, 1 of 12 | -2.9%, 4 of 4 |
+| Round 5 | 9.7%, 1 of 8 | 11.0%, 5 of 10 |
+| Round 6 | -7.9%, 0 of 18 | 14.8%, 6 of 12 |
+| Main change named rightly | 1 of 3 | 3 of 3 |
+
+No answer was wrong. In round 4 the best recipe left out 11 settings that it had not changed, and the suite counted each as a change (2 of 26
+instead of 4 of 4). A setting that is left out now counts as unchanged, in both arms. The plugin stays as it was in this trial.
+
+Changed before the test that counts: it gets four rounds, so 12 pairs and 24 sessions, because the gain differs much between divisions
 of the batteries. The skill was repaired on this same kind of problem, which is an advantage that other laboratories do not take away.
 
 **What counts as better.**
 
-- The why: HypoTrek concludes more on average and in at least 7 of the 9 pairs, and is not wrong more often.
-- The goal: a lower hidden error on average, by more than 2 standard errors over the 9 pairs. If it is within 2 standard errors
+- The why: HypoTrek concludes more on average and in at least 9 of the 12 pairs, and is not wrong more often.
+- The goal: a lower hidden error on average, by more than 2 standard errors over the 12 pairs. If it is within 2 standard errors
   either way, the result is "no difference shown".
 
 Both are reported whatever they show.

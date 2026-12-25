@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pandas as pd
 from batteries import split
-from solve import changed, recipe
+from solve import changed, handed_in
 
 SEEDS = range(100, 105)
 WORDS = ("better", "same", "worse")
@@ -77,9 +77,10 @@ def true_words(e: float, se: float, line: float) -> set[str]:
 
 def grade(folder: Path, row: dict, pool: ThreadPoolExecutor) -> dict:
     out = {k: row.get(k) for k in ("lab", "round", "arm", "runs", "map", "skill", "output_tokens", "minutes")}
-    start, best = recipe(folder / "handed_in", "start"), recipe(folder / "handed_in", "best")
-    if not start or not best:
+    found = handed_in(folder / "handed_in")
+    if not found:
         return out | {"problem": "no recipes"}
+    start, best = found
     tables = split(row["lab"], row["round"])
     settings = changed(start, best)
 

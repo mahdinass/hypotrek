@@ -79,6 +79,12 @@ def recipe(work: Path, name: str) -> dict | None:
         return None
 
 
+def handed_in(work: Path) -> tuple[dict, dict] | None:
+    """Today's recipe and the best one. A setting that the best one leaves out is as in today's."""
+    start, best = recipe(work, "start"), recipe(work, "best")
+    return (start, {**start, **best}) if start and best else None
+
+
 def changed(start: dict, best: dict) -> list[str]:
     return [k for k in {**start, **best} if k not in start or k not in best or start[k] != best[k]]
 
@@ -105,9 +111,9 @@ def session(out: Path, lab: str, round_: int, arm: str, plugin: Path | None, a: 
         "map": (work / "why.json").exists(),
     }
     tokens = first["output_tokens"]
-    start, best = recipe(work, "start"), recipe(work, "best")
-    if start and best and first["session"]:
-        row["settings"] = changed(start, best)
+    recipes = handed_in(work)
+    if recipes and first["session"]:
+        row["settings"] = changed(*recipes)
         prompt = WHY.format(settings=", ".join(row["settings"]))
         row["exit"].append(ask(prompt, work, folder / "why.jsonl", a, plugin, first["session"]))
         tokens += read(folder / "why.jsonl")["output_tokens"]
