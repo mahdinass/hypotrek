@@ -105,3 +105,44 @@ unreliable. The rule still counts every pair, and the why is also shown without 
 
 **Known limits.** One problem, one model, few sessions. The author of the plugin wrote the test. The questions suit a tool that plans side
 runs, though both arms are told that the team wants to know why. The start model is weak on purpose, so there is much to gain.
+
+## Starting from earlier projects
+
+Written on 2026-12-25, before any of its sessions. The test above showed that HypoTrek does not lead to better models when every session starts
+from nothing. Here new sessions start from what the 24 sessions of that test left behind, and still have all 40 runs.
+
+**Arms.** All get the same problem, prompt and limits.
+
+- `fresh`: Claude Code alone, with no memory, as before.
+- `notes`: Claude Code alone, with `earlier/`: what each earlier session handed in (report, code, recipes, log), under neutral names. This is what
+  a tidy team would have without any tool.
+- `hypotrek`: the same `earlier/`, the plugin, and `brain/EXPERIENCE.md`, the page that `hypotrek.experience` writes about it.
+
+The notes arm is the one that matters for HypoTrek. If memory helps and `hypotrek` does not beat `notes`, a folder of old projects is enough.
+
+**What the memory may know.** Only sessions on batteries of the *other* laboratories. The page also uses how each project did when trained on
+the validation batteries of those other laboratories (`carry.jsonl`). HypoTrek paid for that with extra trainings that the notes arm did not have,
+which is part of what it offers and is not free. Nothing measured on today's laboratory or on hidden batteries is in it. `memory.py` makes it.
+
+**Trial**: XJTU round 7, three arms, 3 sessions, memory from HUST, MIT and TJU. It decides nothing. Faults found are repaired in the open, then
+the plugin, memory and suite are frozen.
+
+**The test that counts**: HUST, MIT and TJU, rounds 5 and 6, three arms, 18 sessions.
+
+**Main measure** (`wide.py`). One division has few hidden batteries, and a few long-lived ones decide its result. So each handed-in project is trained
+on its own division and on 8 new divisions of its laboratory, the same for every arm. Its gain is how much lower its hidden error is than that of
+today's model, averaged over the 9 divisions. A gain below -100%, or a model that cannot be trained, counts as -100%.
+
+**What counts as better.** One arm beats another if its gain is higher on average by more than 2 standard errors over the 6 pairs. Otherwise the
+result is "no difference shown".
+
+1. `hypotrek` against `fresh`: does starting from experience with HypoTrek give better models than plain Claude?
+2. `hypotrek` against `notes`: does HypoTrek add anything to a folder of old projects?
+3. `notes` against `fresh`: does memory help by itself?
+
+HypoTrek is said to help make better models only if it passes both 1 and 2. Also shown, without a rule: the gain on the own division
+alone, and the why, from `grade.py`. Trainings inside `earlier/` get around the limit. They are counted (`runs_outside`) and reported.
+
+**Known limits.** Six pairs can only show a large difference. In the new divisions, some hidden batteries were seen by the session as training or validation
+batteries when it chose its settings, equally in every arm, so only the own division is fully unseen. The earlier projects solve the same kind of
+problem with the same start model, which is the best case for a memory. One problem, one model, and the author of the plugin wrote the test.

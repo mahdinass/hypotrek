@@ -45,6 +45,19 @@ say so if you depart from it. With few runs left, test the first proposals each 
 combined version: give the score you hope for instead. Its proposals are hypotheses: add your own ideas that nobody tried, test, and save again,
 so that the next map starts wiser. For many setups at once, call it for each.
 
+### Starting from earlier projects
+
+If there is a `brain/EXPERIENCE.md`, or a folder with finished projects on the same kind of problem, do not start from today's
+model. Without the page, make it first: `python -m hypotrek.experience earlier/ --metric val_error --better lower --out
+brain/EXPERIENCE.md` (it reads `runs/log.jsonl` and `recipes/` in every project). Then:
+
+1. Run today's model once, then each project under "Start from here" once, with its own code (copied into this project under a name of its
+   own, so that the run is logged here) and its best settings. Take the winner over as the version to improve, code included, and keep every change of it switchable.
+2. Do not search again for what several projects already found. Spend the runs on what the winner lacks: the ideas listed on
+   the page, and above all new ones of your own that no project tried. The aim is to get past the earlier projects, and
+   not to repeat them.
+3. What the page says is a guess for this data. If all of them do worse here than today's model, say so and search freely.
+
 ## 1. Before a comparison: plan how you will know why
 
 Running the old version and the new one shows *which* is better, never *why*, however many seeds. To conclude why,
@@ -124,13 +137,14 @@ The versions are not known beforehand, so there is no map to make yet, and nothi
 1. **Make the model as good as you can, just as you would without this skill.** Follow what works, change several things
    at once when you believe in them, and try ideas that failed alone again in the better version: changes often work
    only together. All that is asked here is that each change gets a setting of its own, so that it can be taken out
-   again. Use about two thirds of the runs for this.
-2. **Use the last third to take the best version apart.** Divide what separates it from today's version into 3 to 6
-   changes. For each, run the best version with everything kept but that one change. Begin with one seed of each.
+   again. Use about 80% of the runs for this, and go on searching until they are used.
+2. **Use the last fifth to take the best version apart.** Divide what separates it from today's version into 3 to 6
+   changes. For each, run the best version with everything kept but that one change, one seed of each. Runs of the search
+   that already show this need not be repeated.
 3. **This is also the last step of the search.** If the score gets better without a change, leave it out. If it stays the
    same, take the simpler version only when a second seed agrees. If this gives a new best version, the runs without the
    *other* changes must be of the new one, or they say nothing about what you hand in. So settle the recipe first, and
-   then give it and the runs that take it apart their 2nd and 3rd seed.
+   then give the close calls a second seed.
 4. **Runs left?** See what the biggest changes do alone in today's version. Do not hand in with runs unused.
 
 Report for each change what is lost without it and, where you ran it, what it does alone, and name the change that the

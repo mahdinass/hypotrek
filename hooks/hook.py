@@ -58,7 +58,7 @@ plan now, as why.json in the project folder (skill hypotrek:explain-training, st
     python -m hypotrek.why why.json          # checks the plan and counts the runs
 
 If you are making one model better over many runs, no plan is needed yet. Search as you would anyway, give each change \
-a setting of its own, and keep the last third of the runs to take the best version apart: "Improving a model" in the \
+a setting of its own, and keep the last fifth of the runs to take the best version apart: "Improving a model" in the \
 same skill. Then run this command again.
 
 """
