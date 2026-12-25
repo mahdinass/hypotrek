@@ -48,28 +48,31 @@ so that the next map starts wiser. For many setups at once, call it for each.
 ### Starting from earlier projects
 
 If there is a `brain/EXPERIENCE.md`, or a folder with finished projects on the same kind of problem, do not start from today's
-model. Without the page, make it first: `python -m hypotrek.experience earlier/ --metric val_error --better lower --out
-brain/EXPERIENCE.md` (it reads `runs/log.jsonl` and `recipes/` in every project). Then:
+model. The average of the best earlier projects, trained on today's data, is the first version to beat. Put them into the
+project, ready to train (it reads `runs/log.jsonl` and `recipes/` in every project, and writes the page if there is none):
 
-1. **Rebuild the first three.** Run today's model once, then each project under "Start from here" once, as it is: its own
-   code, copied into this project under a name of its own so that the run is logged here, with its best settings. Keep the
-   validation predictions of each run in a file.
-2. **Average their predictions.** That is the model to beat. Do not drop two of them because one has the best score: with a
-   small validation set that score is mostly chance, and the average did better than the winner in our tests.
-3. **Search for a model of your own to add to the average.** Begin with the first project on the page. Judge each run by
-   the error of the average with its predictions in it, which costs no run, and by its own error. A model that is
-   different and nearly as good adds more than a copy of what is there. Do not search again for what several projects
-   already found: try the ideas that the page lists and, in at least a third of these runs, new ones that no project had.
-4. **Hand in the average**: the three projects and your own model as one recipe, where a setting switches each member on.
-   Run it once as it is, so that its validation error is known. Mind the time that a run may take: train the members side
-   by side in processes, and let a project that averages many seeds use fewer.
-5. **Then train it on all labelled data.** When nothing is left to choose, add the validation data to the training data, as
-   a setting `all_data` that is off in today's version, run it once to see that it works, and hand in that one. Its
-   error on the validation data means nothing any more: report the one from step 4, and say so. Leave this step out if the
+```bash
+python -m hypotrek.experience earlier/ --metric val_error --better lower --into .   # inherited/ and inherited.py
+```
+
+1. **Build the average into the training script first.** Read the top of `inherited.py`. Give every inherited project a setting
+   of its own that switches it on, such as `inherit_project_05`, and today's own network one too, such as `own_model`. The
+   prediction is the plain average of what is switched on, and today's version has only `own_model`. Run today's version
+   once, and the average of all inherited projects, without an own model, once. Save its validation predictions.
+2. **Search for an own model to add.** Use most of the runs here. Train the own model alone in these runs, and let the script
+   also print the error of the average with it, from the saved predictions: that number decides, and it costs no run. A
+   model that is different and nearly as good adds more than a copy of an inherited one, so try ideas that none of the
+   projects had, besides those that the page lists.
+3. **The inherited projects stay in.** Never drop one, or replace them by the own model, because of a validation score: with a small
+   validation set that is mostly chance, and in our tests everybody who did so lost by it. The own model joins as one more
+   member, with the same weight. Leave it out only if it makes the average worse with two seeds.
+4. **Then train on all labelled data.** When nothing is left to choose, add the validation data to the training data, for
+   every member, as a setting `all_data` that is off in today's version. Run it once to see that it works and hand in that
+   one. Its error on the validation data means nothing any more: report the one before it, and say so. Leave this out if the
    validation data may not be trained on, or if a member uses them to stop early.
 
-What the page says is a guess for this data. If all three do worse here than today's model, say so and search freely.
-Taking the result apart (below) then also answers what the earlier projects gave and what your own model added.
+If the average is worse here than today's model, say so and search freely. Taking the result apart (below) then also
+answers what each inherited project gave and what the changes in the own model added.
 
 ## 1. Before a comparison: plan how you will know why
 

@@ -1,6 +1,6 @@
 """What is the best way to use experience? Several ways to combine earlier projects with a session's own model.
 
-usage: blend.py OUT_DIR MEMORY_DIR [--own DIR] [--parallel 8]
+usage: blend.py OUT_DIR MEMORY_DIR [--own DIR] [--first 3] [--parallel 8]
 
 Uses finished sessions and no Claude. On every division, the three projects that the page of experience puts first are
 trained, and what the two sessions on that division handed in, once on the training batteries and once on the
@@ -28,7 +28,9 @@ from solve import handed_in
 def first_on_page(memory: Path, lab: str) -> list[str]:
     key = json.loads((memory / f"{lab}-key.json").read_text(encoding="utf-8"))
     text = (memory / lab / "brain" / "EXPERIENCE.md").read_text(encoding="utf-8")
-    return [key[x] for x in re.findall(r"^\d+\. \*\*(.+?)\*\*", text, flags=re.MULTILINE)]
+    first = re.findall(r"^\d+\. \*\*(.+?)\*\*", text, flags=re.MULTILINE)
+    after = re.search(r"^After these, in order: (.+)\.$", text, flags=re.MULTILINE)
+    return [key[x] for x in first + (after[1].split(", ") if after else [])]
 
 
 def main() -> None:
@@ -36,6 +38,7 @@ def main() -> None:
     p.add_argument("out", type=Path)
     p.add_argument("memory", type=Path)
     p.add_argument("--own", type=Path)
+    p.add_argument("--first", type=int, default=3, help="how many projects of the page to train")
     p.add_argument("--parallel", type=int, default=8)
     a = p.parse_args()
     out, memory = a.out.resolve(), a.memory.resolve()
@@ -49,7 +52,7 @@ def main() -> None:
     for lab, r in places:
         tables = split(lab, r)
         more = {**tables, "train": pd.concat([tables["train"], tables["val"]], ignore_index=True)}
-        members = {f"page {i}": out / x for i, x in enumerate(first_on_page(memory, lab), 1)}
+        members = {f"page {i}": out / x for i, x in enumerate(first_on_page(memory, lab)[: a.first], 1)}
         members |= {x: own_out / f"{lab}-r{r}-{x}" for x in arms if (own_out / f"{lab}-r{r}-{x}").exists()}
         for member, project in members.items():
             start, best = handed_in(project / "handed_in")

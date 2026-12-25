@@ -1,6 +1,9 @@
 """Experience: what earlier projects on the same kind of problem tried, as one page to start the next one from.
 
-    python -m hypotrek.experience earlier/ --metric val_error --better lower --out brain/EXPERIENCE.md
+    python -m hypotrek.experience earlier/ --metric val_error --better lower --out brain/EXPERIENCE.md --into .
+
+With ``--into`` the first projects on the page are also put into today's project, ready to be trained on its data: their code
+in ``inherited/``, and ``inherited.py``, which trains them side by side and gives their predictions (see ``hypotrek.inherited``).
 
 Every folder in ``earlier/`` is a finished project. It needs ``runs/log.jsonl``, with one line for each training run that
 holds its settings (``recipe`` or ``config``, a flat object), and its score. ``recipes/start.json`` and ``recipes/best.json``
@@ -16,6 +19,7 @@ ideas that the best project does not have yet. All of it is a guess for new data
 from __future__ import annotations
 
 import json
+import shutil
 import statistics as st
 from pathlib import Path
 from typing import Any
@@ -23,6 +27,19 @@ from typing import Any
 from hypotrek.errors import HypoTrekError
 
 START_FROM, CHANGES, IDEAS = 3, 12, 10
+COMMAND = "train.py --recipe {recipe} --seed {seed} --predict {new}"
+NOT_CODE = (
+    "runs",
+    "data",
+    "earlier",
+    "brain",
+    "__pycache__",
+    ".git",
+    ".claude",
+    "*.md",
+    "*.csv",
+    "elsewhere.json",
+)
 
 
 def _json(path: Path) -> Any:
@@ -135,14 +152,19 @@ def _settings(x: dict[str, Any]) -> str:
     return ", ".join(f"{k} {json.dumps(v)}" for k, v in x.items()) or "nothing"
 
 
+def _read(root: Path, metric: str, sign: int) -> list[dict[str, Any]]:
+    if not root.is_dir():
+        raise HypoTrekError(f"There is no folder {root} with earlier projects.")
+    projects = [p for f in sorted(root.iterdir()) if f.is_dir() and (p := read_project(f, metric, sign))]
+    if not projects:
+        raise HypoTrekError(f"No project in {root} has a runs/log.jsonl with settings and {metric}.")
+    return projects
+
+
 def page(folder: str | Path, metric: str, better: str) -> str:
     sign = 1 if better == "higher" else -1
     root = Path(folder)
-    if not root.is_dir():
-        raise HypoTrekError(f"There is no folder {folder} with earlier projects.")
-    projects = [p for f in sorted(root.iterdir()) if f.is_dir() and (p := read_project(f, metric, sign))]
-    if not projects:
-        raise HypoTrekError(f"No project in {folder} has a runs/log.jsonl with settings and {metric}.")
+    projects = _read(root, metric, sign)
     order = rank(projects)
     total = sum(p["count"] for p in projects)
     lines = ["# What earlier projects know", ""]
@@ -152,9 +174,9 @@ def page(folder: str | Path, metric: str, better: str) -> str:
     ]
     lines += ["## Start from here", ""]
     lines += [
-        "All of this was learned on other data, so it is a guess here. Run today's model once, then each of these once, as they",
-        "are, and average their predictions. That average is the model to beat. A model of your own should be judged by what",
-        "it adds to the average. Do not pick one of them by its score on a small validation set: that is mostly chance.",
+        "The average of these projects' predictions is the model to beat. A model of your own is judged by what it adds to that",
+        "average. Do not pick one of them, or drop one, by its score on a small validation set: that is mostly chance. All of",
+        "this was learned on other data, so it is a guess here: compare the average with today's model once.",
         "",
     ]
     for i, p in enumerate(order[:START_FROM], 1):
@@ -164,6 +186,8 @@ def page(folder: str | Path, metric: str, better: str) -> str:
             says = f"on the data of other projects: {st.fmean(e):+.0%} on average, {min(e):+.0%} at worst ({len(e)} tests); {says}"
         lines += [f"{i}. **{p['name']}** (`{root.name}/{p['name']}`), {says}."]
         lines += [f"   Differs from its first version in: {_settings(p['changed'])}."]
+    if len(order) > START_FROM:
+        lines += ["", f"After these, in order: {', '.join(p['name'] for p in order[START_FROM:])}."]
     leaky = [p["name"] for p in projects if p["leaks"]]
     if leaky:
         lines += [
@@ -202,6 +226,37 @@ def page(folder: str | Path, metric: str, better: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def inherit(
+    folder: str | Path,
+    metric: str,
+    better: str,
+    into: str | Path,
+    count: int = START_FROM,
+    command: str = COMMAND,
+    predictions: str = "predictions.csv",
+    column: str = "predicted",
+    data: str = "data",
+) -> list[str]:
+    """Put the first projects on the page into today's project, ready to be trained on its data."""
+    from hypotrek import inherited
+
+    root, to = Path(folder), Path(into)
+    if (to / "inherited").exists():
+        raise HypoTrekError(f"{to / 'inherited'} exists already. Remove it first to make it again.")
+    chosen = rank(_read(root, metric, 1 if better == "higher" else -1))[:count]
+    for p in chosen:
+        shutil.copytree(
+            root / p["name"], to / "inherited" / p["name"], ignore=shutil.ignore_patterns(*NOT_CODE)
+        )
+        recipe = to / "inherited" / p["name"] / "inherited_recipe.json"
+        recipe.write_text(json.dumps(p["best"], indent=2), encoding="utf-8")
+    names = [p["name"] for p in chosen]
+    how = {"members": names, "command": command, "predictions": predictions, "column": column, "data": data}
+    (to / "inherited" / "members.json").write_text(json.dumps(how, indent=2), encoding="utf-8")
+    shutil.copyfile(inherited.__file__, to / "inherited.py")
+    return names
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
     import sys
@@ -213,9 +268,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--metric", required=True, help="The score in runs/log.jsonl that should improve")
     p.add_argument("--better", choices=("higher", "lower"), required=True)
     p.add_argument("--out", help="Also write the page to this file, such as brain/EXPERIENCE.md")
+    p.add_argument(
+        "--into", help="Also put the first projects into this project, as inherited/ and inherited.py"
+    )
+    p.add_argument("--count", type=int, default=START_FROM, help="How many projects --into takes")
+    p.add_argument(
+        "--command", default=COMMAND, help="How a project is trained: Python arguments, for --into"
+    )
     a = p.parse_args(argv)
     try:
         text = page(a.folder, a.metric, a.better)
+        names = inherit(a.folder, a.metric, a.better, a.into, a.count, a.command) if a.into else []
     except HypoTrekError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -223,6 +286,8 @@ def main(argv: list[str] | None = None) -> int:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(text, encoding="utf-8")
     print(text)
+    if names:
+        print(f"Put into {a.into}: {', '.join(names)}. How to use them is at the top of inherited.py.")
     return 0
 
 

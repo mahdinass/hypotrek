@@ -144,6 +144,15 @@ they are flattering and prove nothing.
 
 **Trial 2**: XJTU rounds 7 and 8, only `hypotrek`, 2 sessions, to see that the new instructions can be followed within the limits.
 
+**Result of trial 2** (2 sessions, 2026-12-25, plugin 2beb8e4, suite 5eaf7e5). 29.8% and 28.7% over 9 divisions. Both sessions could follow the steps
+within the limits, but both dropped earlier projects from the average because of a validation score, and the untouched average did better
+(34.3% and 35.4%). So `hypotrek.experience --into` now puts the average into the project itself.
+
+**The memory as a graph** (asked for by the project's owner, written before it was run on the real logs). `graph_test.py` hides one laboratory at a time and asks the
+memory of the others about every single change that was tried there. It is added only if the graph that also knows the project's first 10 runs beats
+the table of today's page on the later versions by more than 2 standard errors over the projects, both in the order of the changes and in the gain of
+the one it puts first. Which settings mean the same is written down from the code alone, before any answer is seen, and used for the table too.
+
 **The test that counts**: HUST, MIT and TJU, rounds 5 and 6, three arms, 18 sessions. The laboratories are the ones that `blend.py` used, the divisions
 are new.
 
