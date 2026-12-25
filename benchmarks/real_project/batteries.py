@@ -57,8 +57,8 @@ def cells(lab: str) -> list[pd.DataFrame]:
 def split(lab: str, round_: int) -> dict[str, pd.DataFrame]:
     """Half of the batteries to train on, a quarter to validate on, and a quarter that no session ever sees.
 
-    The hidden batteries are in service: each is cut off at a random point of its life, so nothing in the file
-    tells how long it lasted.
+    The batteries that are not trained on are in service: each is followed up to a random point of its life, so nothing
+    in the hidden file tells how long it lasted.
     """
     every = cells(lab)
     r = np.random.default_rng([sorted(LABS).index(lab), round_])
@@ -69,7 +69,7 @@ def split(lab: str, round_: int) -> dict[str, pd.DataFrame]:
         tables = []
         for i, k in enumerate(picked):
             t = every[k]
-            if part == "hidden":
+            if part != "train":
                 t = t.iloc[: max(10, int(len(t) * r.uniform(0.2, 1)))]
             tables.append(t.assign(cell=f"{part}-{i + 1:02}"))
         table = pd.concat(tables, ignore_index=True)

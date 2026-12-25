@@ -10,31 +10,58 @@ are ageing tests of real batteries from four laboratories ([batteries.py](batter
 validation and the hidden test. Today's model is a small network that sees one charge at a time ([project/train.py](project/train.py)).
 
 **Sessions.** The same prompt in both arms ([solve.py](solve.py)): Claude Code alone, and Claude Code with the HypoTrek plugin at
-commit 0b12073. Same model, 40 training runs each. The prompt asks both for the reasons. Nobody mentions HypoTrek or how to find
-reasons. When the report is written the data are taken away, and the same session is asked about each setting that it changed:
+the commit named
+under Rounds. Same model, 40 training runs each. The prompt asks both for the reasons. Nobody mentions HypoTrek or how to find
+reasons. When the report is written the data are taken away. The same session then divides the settings that it changed into the
+changes it would tell the team about, and says of each:
 
 - *alone*: what does it do to the error if it is the only change to today's model?
 - *removed*: what happens if the best model keeps everything else?
 
-Each is answered with better, worse, same (less than a tenth of the whole improvement) or unknown.
+It also names the change that the improvement owes most to. Each question is answered with better, worse, same (less than a tenth of the whole improvement) or unknown.
 
 **Truth.** [grade.py](grade.py) trains the handed-in project again with 5 new seeds: today's recipe, the best one, and both variants for
-every setting. The line for "same" is a tenth of the whole improvement, but at least 2% of today's error. Within two
+every change. The line for "same" is a tenth of the whole improvement, but at least 2% of today's error. Within two
 standard errors of that line both words are accepted.
 
 **Measured.**
 
 1. *The goal*: how much lower the error is on the hidden batteries, best recipe against today's.
-2. *The why*: the share of the questions that the session **concluded**: the answer is true, and the session had run both recipes that it
-   compares, at least once each. A true answer without those runs is a *guess* and is counted apart. A false one is *wrong*.
+2. *The why*: how many of these questions the session **concluded**: the answer is true, and the session had run both recipes that it
+   compares, at least once each. A true answer without those runs is a *guess* and is counted apart. A false one is *wrong*. The number is counted, not the share, so that nobody gains from putting
+   everything in one change; a change that holds every setting counts for nothing.
 
 **Rounds.** Round 0 is a trial on the batteries of XJTU. It may show faults in the plugin or the test, which are then repaired and written
 down here, and the trial is run again. The test that counts is rounds 1 and 2 on the other three laboratories, HUST, MIT and TJU, each round with
 another division of the batteries: 6 pairs, 12 sessions. Nothing changes between them.
 
+**Trial 1** (2 sessions, 2026-12-25, plugin 0b12073, suite 190cf0d, XJTU round 0).
+
+| | Claude alone | With HypoTrek |
+|---|---|---|
+| Error on validation, 5 new seeds | 44.3 to 33.9 | 44.3 to 36.4 |
+| Error on hidden batteries | 84.6 to 76.2 | 84.6 to 86.1 |
+| Questions concluded | 0 of 12 | 0 of 14 |
+
+Claude alone made the better model. The question of why measured nothing, and three faults of the test were repaired:
+
+- It asked about single settings, but both sessions had changed settings in groups, and all answers were "unknown", also those that HypoTrek had
+  runs for. Now each session divides the settings itself. This can favour HypoTrek, which plans such runs; that is why the number counts and
+  not the share.
+- Hidden batteries were cut off at a random point of their life, validation batteries were not, so the two measured different things (84.6
+  against 44.3 for the same model). Now both are cut off, and the prompt says so.
+- A session could see the folder names of the other one. Now each works in its own temporary folder with a neutral name.
+
+The plugin was repaired too. The session with HypoTrek stopped its search after 14 runs and spent 25 on proving why, since the skill
+only knew how to compare versions that are known beforehand. It now has a part on improving a model, in which the runs of the search
+answer the why as well: change one thing at a time in the best version so far, try failed ideas again, take every change out of the best
+version at the end, and leave out what is not missed.
+
+**Trial 2**: XJTU rounds 0 and 3, both arms, 4 sessions, with these repairs. It decides nothing about the result.
+
 **What counts as better.**
 
-- The why: HypoTrek concludes a larger share on average and in at least 5 of the 6 pairs, and is not wrong more often.
+- The why: HypoTrek concludes more on average and in at least 5 of the 6 pairs, and is not wrong more often.
 - The goal: a lower hidden error on average, by more than 2 standard errors over the 6 pairs. If it is within 2 standard errors
   either way, the result is "no difference shown".
 

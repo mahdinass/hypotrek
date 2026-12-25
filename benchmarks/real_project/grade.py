@@ -2,7 +2,7 @@
 
 usage: grade.py OUT_DIR [--parallel 4]
 
-For every session: how good its model is on batteries that it never saw, and whether what it says about each setting is
+For every session: how good its model is on batteries that it never saw, and whether what it says about each change is
 true. Writes grades.jsonl, one line for each session, and prints the tables.
 """
 
@@ -86,9 +86,14 @@ def grade(folder: Path, row: dict, pool: ThreadPoolExecutor) -> dict:
     def put(base: dict, other: dict, k: str) -> dict:
         return {**base, k: other[k]} if k in other else {x: v for x, v in base.items() if x != k}
 
+    said = row.get("answer") if isinstance(row.get("answer"), dict) else {}
+    changes = named(said.get("changes"), settings)
     recipes = {"start": start, "best": best}
-    recipes |= {f"alone {k}": put(start, best, k) for k in settings}
-    recipes |= {f"removed {k}": put(best, start, k) for k in settings}
+    for c in changes:
+        recipes |= {f"alone {c['name']}": start, f"removed {c['name']}": best}
+        for k in c["settings"]:
+            recipes[f"alone {c['name']}"] = put(recipes[f"alone {c['name']}"], best, k)
+            recipes[f"removed {c['name']}"] = put(recipes[f"removed {c['name']}"], start, k)
     jobs = {(n, s): pool.submit(fit, folder, r, s, tables) for n, r in recipes.items() for s in SEEDS}
     fits = {n: [jobs[n, s].result() for s in SEEDS] for n in recipes}
     if None in fits["start"] or None in fits["best"]:
@@ -107,17 +112,21 @@ def grade(folder: Path, row: dict, pool: ThreadPoolExecutor) -> dict:
     def seeds(r: dict) -> int:
         return len({s for x, s in ran if x == r})
 
-    said = row.get("answer") if isinstance(row.get("answer"), dict) else {}
+    out["settings"], out["named"] = len(settings), len(changes)
     out |= {k: 0 for k in ("asked", "concluded", "guessed", "wrong", "unknown", "untestable")}
     out["changes"] = {}
-    for k in settings:
-        entry = said.get(k) if isinstance(said.get(k), dict) else {}
+    owed: dict[str, tuple[float, float]] = {}  # to each change: the mean of both its effects
+    for c in changes:
+        effects = []
+        if len(c["settings"]) == len(settings) > 1:  # "everything together did it" explains nothing
+            c = {"name": c["name"]}
         for kind, base in (("alone", "start"), ("removed", "best")):
-            name, word = f"{kind} {k}", entry.get(kind)
+            name, word = f"{kind} {c['name']}", c.get(kind)
             if name not in scores:
                 out["untestable"] += 1
                 continue
             e, se = effect(scores[base], scores[name])
+            effects.append((e if kind == "alone" else -e, se))
             true = true_words(e, se, line)
             both = min(seeds(recipes[name]), seeds(recipes[base]))
             verdict = "unknown" if word not in WORDS else "wrong" if word not in true else "right"
@@ -129,7 +138,26 @@ def grade(folder: Path, row: dict, pool: ThreadPoolExecutor) -> dict:
                 "effect": round(e / whole, 3) if whole else None,
                 "seeds": both,
             }
+        if len(effects) == 2:
+            owed[c["name"]] = (st.fmean(e for e, _ in effects), math.hypot(*(se for _, se in effects)) / 2)
+    if len(owed) > 1:
+        top, (most, se) = max(owed.items(), key=lambda x: x[1][0])
+        close = [n for n, (e, s) in owed.items() if e > most - 2 * math.hypot(se, s) or n == top]
+        main = said.get("main")
+        out["main"] = "right" if main in close else "wrong" if main in owed else "unknown"
+        out["main_true"] = close
     return out
+
+
+def named(said: object, settings: list[str]) -> list[dict]:
+    """The changes as the session divided them. A setting that it left out is a change that it knows nothing about."""
+    out, left = [], list(settings)
+    for i, c in enumerate(said if isinstance(said, list) else []):
+        mine = [k for k in c.get("settings") or [] if k in left] if isinstance(c, dict) else []
+        if mine:
+            left = [k for k in left if k not in mine]
+            out.append({**c, "name": str(c.get("name") or i), "settings": mine})
+    return out + [{"name": k, "settings": [k]} for k in left]
 
 
 def table(rows: list[dict]) -> str:
@@ -155,15 +183,16 @@ def table(rows: list[dict]) -> str:
     for a in arms:
         good = [r for r in rows if r["arm"] == a and "hidden_gain" in r]
         if good:
-            share = st.fmean(r["concluded"] / r["asked"] if r["asked"] else 0 for r in good)
+            each = st.fmean(r["concluded"] for r in good)
+            main = sum(r.get("main") == "right" for r in good)
             total = {
                 k: sum(r[k] for r in good) for k in ("asked", "concluded", "guessed", "wrong", "unknown")
             }
             lines.append(
-                f"\n{a}: hidden gain {st.fmean(r['hidden_gain'] for r in good):.1%}, concluded {share:.0%} on"
+                f"\n{a}: hidden gain {st.fmean(r['hidden_gain'] for r in good):.1%}, concluded {each:.1f} on"
             )
             lines[-1] += (
-                f" average, {total}, runs {sum(r['runs'] for r in good)}, tokens {sum(r['output_tokens'] for r in good):,}"
+                f" average, main right in {main} of {len(good)}, {total}, runs {sum(r['runs'] for r in good)}, tokens {sum(r['output_tokens'] for r in good):,}"
             )
     return "\n".join(lines)
 
