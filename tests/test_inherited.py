@@ -96,3 +96,24 @@ def test_command_puts_them_in_and_never_overwrites(today: Path, capsys: pytest.C
     assert main(command) == 2
     with pytest.raises(HypoTrekError):
         inherit(today.parent / "earlier", "err", "lower", today)
+
+
+def test_the_same_projects_as_on_the_page_when_the_notes_are_gone(
+    today: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    earlier = today.parent / "earlier"
+    for name, gain, leaks in (("a", 0.1, True), ("b", 0.1, False), ("c", 0.3, False)):
+        more = {"results": [{"place": "x", "gain": gain}], "trains_on_validation": leaks}
+        (earlier / name / "elsewhere.json").write_text(json.dumps(more), encoding="utf-8")
+    command = [str(earlier), "--metric", "err", "--better", "lower"]
+    out = today / "brain" / "EXPERIENCE.md"
+    assert main([*command, "--out", str(out)]) == 0
+    before = capsys.readouterr().out
+    for f in earlier.glob("*/elsewhere.json"):
+        f.unlink()
+    assert main([*command, "--into", str(today), "--count", "2"]) == 0
+    assert capsys.readouterr().out.startswith(before.rstrip())
+    assert json.loads((today / "inherited" / "members.json").read_text(encoding="utf-8"))["members"] == [
+        "c",
+        "b",
+    ]

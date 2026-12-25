@@ -165,6 +165,13 @@ median. On the 12 earlier divisions the median gave 30.9% against 29.9% for the 
 
 **Trial 3**: XJTU round 8, only `hypotrek`, 1 session, to see that the inherited projects work inside a session.
 
+**Result of trial 3** (1 session, 2026-12-25, suite and plugin a8fa2ea). Two faults, found before the test that counts. The command put other projects into the project than the page
+names, among them some that train on validation batteries, because it did not know what the page knew. And the session deleted them unused: it
+believed that each of them would cost a run. Repaired: the page keeps what it knows in `brain/EXPERIENCE.json`, and the skill, the page and the command say that
+all of them together cost one run.
+
+**Trial 4**: XJTU round 8 again, only `hypotrek`, 1 session, with the same purpose.
+
 **The test that counts**: HUST, MIT and TJU, rounds 5 and 6, three arms, 18 sessions. The laboratories are the ones that `blend.py` used, the divisions
 are new.
 

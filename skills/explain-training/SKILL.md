@@ -55,6 +55,10 @@ project, ready to train (it reads `runs/log.jsonl` and `recipes/` in every proje
 python -m hypotrek.experience earlier/ --metric val_error --better lower --into .   # inherited/ and inherited.py
 ```
 
+They train side by side inside a run of your own training script. **All of them together cost one run**, not one each, and
+in our tests they were as good as 40 runs of search, and better than a new network built on their ideas. So do
+this also when you would rather write your own model, which comes in step 2, and do not delete `inherited/`.
+
 1. **Build them into the training script first.** Read the top of `inherited.py`. Give every inherited project a setting
    of its own that switches it on, such as `inherit_project_05`, and today's own network one too, such as `own_model`. The
    prediction is the median over the models that are switched on, row by row (`inherited.combine`), and today's version has only `own_model`. Run today's version

@@ -12,6 +12,8 @@ name the first and the final settings; without them, the first run and the best 
 
     {"results": [{"place": "lab B", "gain": 0.21}], "trains_on_validation": false}
 
+What those files say is also kept next to the page, in ``EXPERIENCE.json``, and read from there when they are gone.
+
 The page names the projects to start from, what single changes did wherever two runs differed in nothing else, and the
 ideas that the best project does not have yet. All of it is a guess for new data, so the page says what to run first.
 """
@@ -53,7 +55,9 @@ def _flat(x: Any) -> bool:
     return isinstance(x, dict) and bool(x)
 
 
-def read_project(folder: Path, metric: str, sign: int) -> dict[str, Any] | None:
+def read_project(
+    folder: Path, metric: str, sign: int, known: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
     """A finished project, or None if it has no runs that can be read."""
     try:
         lines = (folder / "runs" / "log.jsonl").read_text(encoding="utf-8").splitlines()
@@ -85,7 +89,7 @@ def read_project(folder: Path, metric: str, sign: int) -> dict[str, Any] | None:
     final = {**first, **best} if _flat(best) else max(runs, key=lambda r: sign * r[1])[0]
     score_of = {json.dumps(s, sort_keys=True): x for s, x in runs}
     own = [score_of.get(json.dumps(s, sort_keys=True)) for s in (first, final)]
-    more = _json(folder / "elsewhere.json")
+    more = _json(folder / "elsewhere.json") or (known or {}).get(folder.name)
     more = more if isinstance(more, dict) else {}
     return {
         "name": folder.name,
@@ -152,19 +156,21 @@ def _settings(x: dict[str, Any]) -> str:
     return ", ".join(f"{k} {json.dumps(v)}" for k, v in x.items()) or "nothing"
 
 
-def _read(root: Path, metric: str, sign: int) -> list[dict[str, Any]]:
+def _read(root: Path, metric: str, sign: int, known: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     if not root.is_dir():
         raise HypoTrekError(f"There is no folder {root} with earlier projects.")
-    projects = [p for f in sorted(root.iterdir()) if f.is_dir() and (p := read_project(f, metric, sign))]
+    projects = [
+        p for f in sorted(root.iterdir()) if f.is_dir() and (p := read_project(f, metric, sign, known))
+    ]
     if not projects:
         raise HypoTrekError(f"No project in {root} has a runs/log.jsonl with settings and {metric}.")
     return projects
 
 
-def page(folder: str | Path, metric: str, better: str) -> str:
+def page(folder: str | Path, metric: str, better: str, known: dict[str, Any] | None = None) -> str:
     sign = 1 if better == "higher" else -1
     root = Path(folder)
-    projects = _read(root, metric, sign)
+    projects = _read(root, metric, sign, known)
     order = rank(projects)
     total = sum(p["count"] for p in projects)
     lines = ["# What earlier projects know", ""]
@@ -175,8 +181,9 @@ def page(folder: str | Path, metric: str, better: str) -> str:
     lines += ["## Start from here", ""]
     lines += [
         "The middle (median) of these projects' predictions is the model to beat. A model of your own is judged by what it adds",
-        "to that. Do not pick one of them, or drop one, by its score on a small validation set: that is mostly chance. All of",
-        "this was learned on other data, so it is a guess here: compare it with today's model once.",
+        "to that. `python -m hypotrek.experience` with `--into .` puts them into this project (skill hypotrek:explain-training); they",
+        "then train together inside ONE run of your training script. Do not pick one of them, or drop one, by its score on a",
+        "small validation set: that is mostly chance. All of this was learned on other data, so it is a guess here: compare it with today's model once.",
         "",
     ]
     for i, p in enumerate(order[:START_FROM], 1):
@@ -236,6 +243,7 @@ def inherit(
     predictions: str = "predictions.csv",
     column: str = "predicted",
     data: str = "data",
+    known: dict[str, Any] | None = None,
 ) -> list[str]:
     """Put the first projects on the page into today's project, ready to be trained on its data."""
     from hypotrek import inherited
@@ -243,7 +251,7 @@ def inherit(
     root, to = Path(folder), Path(into)
     if (to / "inherited").exists():
         raise HypoTrekError(f"{to / 'inherited'} exists already. Remove it first to make it again.")
-    chosen = rank(_read(root, metric, 1 if better == "higher" else -1))[:count]
+    chosen = rank(_read(root, metric, 1 if better == "higher" else -1, known))[:count]
     for p in chosen:
         shutil.copytree(
             root / p["name"], to / "inherited" / p["name"], ignore=shutil.ignore_patterns(*NOT_CODE)
@@ -255,6 +263,23 @@ def inherit(
     (to / "inherited" / "members.json").write_text(json.dumps(how, indent=2), encoding="utf-8")
     shutil.copyfile(inherited.__file__, to / "inherited.py")
     return names
+
+
+def _known(folder: Path, places: list[Path]) -> dict[str, Any]:
+    """How the projects did on other data: from the first of these files that exists, and newer from the projects."""
+    out = next((x for p in places if isinstance(x := _json(p), dict)), {})
+    found = {f.parent.name: _json(f) for f in sorted(folder.glob("*/elsewhere.json"))}
+    return {**out, **{k: v for k, v in found.items() if isinstance(v, dict)}}
+
+
+USE = """
+Put into {into}: {names}, as inherited/ and inherited.py.
+- They train INSIDE a run of your own training script, all at the same time. Together they cost ONE run, not one each.
+- In the training script:  import inherited
+      found = inherited.predict({names!r}, seed, {{"train.csv": train, "val.csv": val}}, [val, new], group=..., target=...)
+      for_val, for_new = inherited.combine(found)
+- Give each a setting that switches it on. Keep all of them in what you hand in, and add a model of your own as one more.
+"""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -276,18 +301,22 @@ def main(argv: list[str] | None = None) -> int:
         "--command", default=COMMAND, help="How a project is trained: Python arguments, for --into"
     )
     a = p.parse_args(argv)
+    out, into = Path(a.out) if a.out else None, Path(a.into or ".")
+    places = [out.with_suffix(".json")] if out else []
+    known = _known(Path(a.folder), [*places, into / "brain" / "EXPERIENCE.json"])
     try:
-        text = page(a.folder, a.metric, a.better)
-        names = inherit(a.folder, a.metric, a.better, a.into, a.count, a.command) if a.into else []
+        text = page(a.folder, a.metric, a.better, known)
+        names = inherit(a.folder, a.metric, a.better, into, a.count, a.command, known=known) if a.into else []
     except HypoTrekError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    if a.out:
-        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(a.out).write_text(text, encoding="utf-8")
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        out.with_suffix(".json").write_text(json.dumps(known, indent=1), encoding="utf-8")
     print(text)
     if names:
-        print(f"Put into {a.into}: {', '.join(names)}. How to use them is at the top of inherited.py.")
+        print(USE.format(into=into, names=names))
     return 0
 
 

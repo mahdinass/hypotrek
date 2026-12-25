@@ -5,7 +5,7 @@ usage: memory.py OUT_DIR MEMORY_DIR [--labs HUST,MIT,TJU,XJTU]
 OUT_DIR holds finished sessions and the carry.jsonl of ``carry.py``. For each laboratory, MEMORY_DIR/LAB gets
 
 - earlier/: what every session on the *other* laboratories handed in, under neutral names, as anybody would find it;
-- brain/EXPERIENCE.md: the page that ``hypotrek.experience`` writes about them. It also knows how each project did on the
+- brain/EXPERIENCE.md and .json: the page that ``hypotrek.experience`` writes about them. It also knows how each project did on the
   validation batteries of the laboratories that are not today's, and which projects train on validation batteries.
 
 Nothing in it was measured on batteries of LAB, and nothing on hidden batteries.
@@ -138,6 +138,7 @@ def main() -> None:
                 if r["project"] == name and r["recipe"] == "best" and r["errors"]
                 if r["lab"] != lab and f"{r['lab']}-r{r['round']}-" not in name
             ]
+            results = [{**r, "place": f"other data {i}"} for i, r in enumerate(results, 1)]
             more = {"results": results, "trains_on_validation": leaky[name]}
             (to / "elsewhere.json").write_text(json.dumps(more), encoding="utf-8")
         command = [sys.executable, "-m", "hypotrek.experience", "earlier", "--metric", "val_error"]
