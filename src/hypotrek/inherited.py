@@ -8,7 +8,7 @@ your training script:
     found = inherited.predict(["project-05", "project-06"], seed, {"train.csv": train, "val.csv": val}, [val, new],
                               group="cell", target="cycles_left")
     found["project-05"][0]          # what this model predicts for val, one number for each row
-    inherited.average(found)[1]     # the average of the models, for new
+    inherited.combine(found)[1]     # the middle of the models' predictions, for new
 
 Every model trains in a folder of its own, all at the same time, through the command in ``inherited/members.json``. ``group``
 is a column that says which rows belong together, so that two tables may use the same names. ``target`` is left out of the
@@ -20,6 +20,7 @@ from __future__ import annotations
 import csv
 import json
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -125,8 +126,9 @@ def predict(
     return out
 
 
-def average(found: dict[str, list[list[float]]]) -> list[list[float]]:
-    """The average over the models, for every table."""
+def combine(found: dict[str, list[list[float]]]) -> list[list[float]]:
+    """One prediction out of all models, for every table: the median, so that one model that runs wild cannot spoil it."""
     return [
-        [sum(x) / len(x) for x in zip(*parts, strict=True)] for parts in zip(*found.values(), strict=True)
+        [statistics.median(x) for x in zip(*parts, strict=True)]
+        for parts in zip(*found.values(), strict=True)
     ]

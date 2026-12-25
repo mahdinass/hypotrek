@@ -26,10 +26,10 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from graph import Graph, features
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from hypotrek.experience import read_project
-from hypotrek.graph import Graph, features
 
 
 def ranks(x: list[float]) -> np.ndarray:

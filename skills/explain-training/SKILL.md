@@ -48,30 +48,30 @@ so that the next map starts wiser. For many setups at once, call it for each.
 ### Starting from earlier projects
 
 If there is a `brain/EXPERIENCE.md`, or a folder with finished projects on the same kind of problem, do not start from today's
-model. The average of the best earlier projects, trained on today's data, is the first version to beat. Put them into the
+model. The best earlier projects together, trained on today's data, are the first version to beat. Put them into the
 project, ready to train (it reads `runs/log.jsonl` and `recipes/` in every project, and writes the page if there is none):
 
 ```bash
 python -m hypotrek.experience earlier/ --metric val_error --better lower --into .   # inherited/ and inherited.py
 ```
 
-1. **Build the average into the training script first.** Read the top of `inherited.py`. Give every inherited project a setting
+1. **Build them into the training script first.** Read the top of `inherited.py`. Give every inherited project a setting
    of its own that switches it on, such as `inherit_project_05`, and today's own network one too, such as `own_model`. The
-   prediction is the plain average of what is switched on, and today's version has only `own_model`. Run today's version
-   once, and the average of all inherited projects, without an own model, once. Save its validation predictions.
+   prediction is the median over the models that are switched on, row by row (`inherited.combine`), and today's version has only `own_model`. Run today's version
+   once, and all inherited projects together, without an own model, once. Save its validation predictions.
 2. **Search for an own model to add.** Use most of the runs here. Train the own model alone in these runs, and let the script
-   also print the error of the average with it, from the saved predictions: that number decides, and it costs no run. A
+   also print the error of the inherited projects and it combined, from the saved predictions: that number decides, and it costs no run. A
    model that is different and nearly as good adds more than a copy of an inherited one, so try ideas that none of the
    projects had, besides those that the page lists.
 3. **The inherited projects stay in.** Never drop one, or replace them by the own model, because of a validation score: with a small
    validation set that is mostly chance, and in our tests everybody who did so lost by it. The own model joins as one more
-   member, with the same weight. Leave it out only if it makes the average worse with two seeds.
+   member, with the same weight. Leave it out only if it makes the combined error worse with two seeds.
 4. **Then train on all labelled data.** When nothing is left to choose, add the validation data to the training data, for
    every member, as a setting `all_data` that is off in today's version. Run it once to see that it works and hand in that
    one. Its error on the validation data means nothing any more: report the one before it, and say so. Leave this out if the
    validation data may not be trained on, or if a member uses them to stop early.
 
-If the average is worse here than today's model, say so and search freely. Taking the result apart (below) then also
+If they are worse together here than today's model, say so and search freely. Taking the result apart (below) then also
 answers what each inherited project gave and what the changes in the own model added.
 
 ## 1. Before a comparison: plan how you will know why

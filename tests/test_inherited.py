@@ -64,7 +64,8 @@ def test_earlier_models_train_on_today_s_data(today: Path) -> None:
     tables = [today / "val.csv", today / "new.csv"]
     found = copy.predict(["a", "b"], 1, data, tables, group="cell", target="y")
     assert found == {"a": [[113.0, 114.0], [117.0]], "b": [[123.0, 124.0], [127.0]]}
-    assert copy.average(found) == [[118.0, 119.0], [122.0]]
+    assert copy.combine(found) == [[118.0, 119.0], [122.0]]
+    assert copy.combine(found | {"wild": [[1e11, 1.0], [1e11]]}) == [[123.0, 114.0], [127.0]]
     assert copy.predict([], 1, data, tables) == {}
 
 

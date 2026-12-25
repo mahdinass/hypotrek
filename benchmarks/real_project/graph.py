@@ -1,4 +1,6 @@
-"""The memory as a graph: every version of every project is a point, and what changed between two versions connects them.
+"""An experiment that did not pass (see PROTOCOL.md), so it is not a part of HypoTrek.
+
+The memory as a graph: every version of every project is a point, and what changed between two versions connects them.
 
 Nobody should have to read that graph. It is asked one question: *from the version I have now, what is worth trying?* The answer
 is a few changes, each with the gain to expect, how sure that is, and where it comes from.

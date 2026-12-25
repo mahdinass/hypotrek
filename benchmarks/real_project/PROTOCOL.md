@@ -153,6 +153,18 @@ memory of the others about every single change that was tried there. It is added
 the table of today's page on the later versions by more than 2 standard errors over the projects, both in the order of the changes and in the gain of
 the one it puts first. Which settings mean the same is written down from the code alone, before any answer is seen, and used for the table too.
 
+**Result of the graph** (suite c9803dd, 20 projects, 493 versions): not passed, so it is not a part of HypoTrek. On the later versions the graph with the project's own runs was
+no better than the table in the order of the changes (+0.043, standard error 0.095), and no better in the change that it puts first (-0.023, standard
+error 0.014). Without merged names it passed on the order (+0.233, standard error 0.095) and not on the choice (-0.001). There is little to win: a perfect answer would gain
+0.059 over an average change, and the table has 0.023. More than half of the true effects are within luck, and versions that show how two changes
+work together are rare.
+
+**Decided before the test that counts.** Averaging 5 or 8 earlier projects was not better than 3, and one project that predicts billions of
+cycles for some batteries ruined every average that it was part of. So three projects are inherited, and their predictions are combined by the
+median. On the 12 earlier divisions the median gave 30.9% against 29.9% for the mean, and 34.3% against 33.8% with all data.
+
+**Trial 3**: XJTU round 8, only `hypotrek`, 1 session, to see that the inherited projects work inside a session.
+
 **The test that counts**: HUST, MIT and TJU, rounds 5 and 6, three arms, 18 sessions. The laboratories are the ones that `blend.py` used, the divisions
 are new.
 

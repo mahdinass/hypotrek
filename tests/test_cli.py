@@ -29,7 +29,7 @@ import sys
 for name in {LAB_ONLY!r}:
     sys.modules[name] = None  # importing it now raises ImportError
 import hypotrek.adviser, hypotrek.brain, hypotrek.causes, hypotrek.experience
-import hypotrek.explain, hypotrek.failure_map, hypotrek.graph, hypotrek.inherited
+import hypotrek.explain, hypotrek.failure_map, hypotrek.inherited
 import hypotrek.recorder, hypotrek.why
 from hypotrek.cli import main
 assert main(["doctor"]) == 0

@@ -174,9 +174,9 @@ def page(folder: str | Path, metric: str, better: str) -> str:
     ]
     lines += ["## Start from here", ""]
     lines += [
-        "The average of these projects' predictions is the model to beat. A model of your own is judged by what it adds to that",
-        "average. Do not pick one of them, or drop one, by its score on a small validation set: that is mostly chance. All of",
-        "this was learned on other data, so it is a guess here: compare the average with today's model once.",
+        "The middle (median) of these projects' predictions is the model to beat. A model of your own is judged by what it adds",
+        "to that. Do not pick one of them, or drop one, by its score on a small validation set: that is mostly chance. All of",
+        "this was learned on other data, so it is a guess here: compare it with today's model once.",
         "",
     ]
     for i, p in enumerate(order[:START_FROM], 1):
