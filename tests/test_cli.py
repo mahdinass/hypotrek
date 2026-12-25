@@ -28,7 +28,8 @@ def test_everything_but_the_lab_works_without_the_lab_s_packages() -> None:
 import sys
 for name in {LAB_ONLY!r}:
     sys.modules[name] = None  # importing it now raises ImportError
-import hypotrek.adviser, hypotrek.brain, hypotrek.causes, hypotrek.explain, hypotrek.failure_map
+import hypotrek.adviser, hypotrek.brain, hypotrek.causes, hypotrek.experience
+import hypotrek.explain, hypotrek.failure_map
 import hypotrek.recorder, hypotrek.why
 from hypotrek.cli import main
 assert main(["doctor"]) == 0
