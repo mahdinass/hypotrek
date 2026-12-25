@@ -96,5 +96,12 @@ of the batteries. The skill was repaired on this same kind of problem, which is 
 
 Both are reported whatever they show.
 
+**Result of the test that counts** (24 sessions, 2026-12-25, plugin b0a148f, suite 3cc0deb). The why: passed, 3.1 against 0.6 concluded on average, more in 9
+of 12 pairs, 5 wrong in both arms. The goal: no difference shown, 24.6% against 29.7% lower hidden error, 1.8 standard errors, with Claude alone
+ahead in 11 of 12 pairs. Everything is in [README.md](README.md).
+
+Decided after 12 sessions: some models also train on the validation batteries, which the prompt does not forbid, so the truth about their changes is
+unreliable. The rule still counts every pair, and the why is also shown without those pairs.
+
 **Known limits.** One problem, one model, few sessions. The author of the plugin wrote the test. The questions suit a tool that plans side
 runs, though both arms are told that the team wants to know why. The start model is weak on purpose, so there is much to gain.

@@ -31,6 +31,9 @@ is still here, documented in [docs/lab.md](docs/lab.md).
 - **An adviser** (`python -m hypotrek.brain next`): learns from all notes which settings and signs in the log go together with a gain
   from each change, says what to expect today, and drafts the next reason map from it. In 32 sessions on 16 small
   projects, Claude Code improved the model by 0.139 on average with it and by 0.095 without.
+- **Improving a model over many runs**: the skill now leaves the search free and takes the best version apart with the last third of the runs. On
+  a real problem (24 sessions, `benchmarks/real_project`) Claude Code concluded 3.1 questions about why with the plugin and 0.6 without, but its models were
+  better without the plugin in 11 of 12 pairs.
 - The tests of these and of the additions that failed (`benchmarks/next_four`).
 - A test of whether Claude Code can say why a result came out as it did, with and without the plugin
   (`benchmarks/why_benchmark`). In the full test, plain Claude Code

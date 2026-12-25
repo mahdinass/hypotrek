@@ -37,6 +37,10 @@ the session's own runs backed it up.
 - **Improving a model within 9 runs, 32 sessions on 16 projects:** +0.139 with the adviser and the notes of 24 other projects,
   +0.095 with the same notes and no adviser (t = 2.24, better in 11, worse in 3; same page). The history was tidier than a
   real one. Two other additions showed no benefit and were left out.
+- **One real problem, 24 sessions on open battery data:** with 40 runs to improve a model and explain it, 3.1 questions about why were
+  concluded per session with the plugin and 0.6 without, with 5 wrong answers in each arm. The models did **not** get better: 24.6% lower
+  error on unseen batteries against 29.7%, with Claude Code alone ahead in 11 of 12 pairs
+  ([results](../benchmarks/real_project/README.md)).
 - **Not shown:** other models or agents, large or unclear comparisons, and tests
   written by someone else. An earlier pilot on repairing broken projects found no benefit
   ([results](../benchmarks/claude_benchmark/results/README.md)).
