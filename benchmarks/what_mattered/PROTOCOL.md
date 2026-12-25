@@ -1,0 +1,22 @@
+# What made this finished model better?
+
+Written on 2026-12-26, before any session. A model was improved over many runs, by somebody who was free to change what they liked.
+Afterwards the team asks which of the changes matter. Is a tool that takes the model apart better at this than Claude Code alone?
+
+**Cases.** Projects that plain Claude Code handed in in `../real_project`. The session gets the code, the first and the final recipe and the data,
+but no report, no log and no other recipe. A project that trains on the validation batteries is no case, and neither is one with fewer than 4
+changed settings.
+
+**Budget.** 40 training runs, as many as the search had, for both arms.
+
+**Questions.** For every changed setting: does the final model get clearly worse without it (by more than a tenth of the whole improvement)? Which
+setting matters most? Which settings can all go back at the same time? The last one is there because two changes can cover for each
+other: then neither seems to matter alone, and the model breaks when both go.
+
+**Truth.** Separate runs with 10 seeds that no session used, on the same validation batteries. An answer within two standard errors of the line is
+right either way. This says what the changes do on these batteries, not on others.
+
+**Pilot 1**: HUST-r1, MIT-r1 and TJU-r1, plain Claude Code only, 3 sessions. If it already answers nearly everything rightly, a tool has nothing to add to
+the answers, and at most to their price, and the plan changes.
+
+**The rule for the test that counts** is written here before it runs, on cases that no pilot used.
