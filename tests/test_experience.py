@@ -76,6 +76,18 @@ def test_off_is_written_in_many_ways(tmp_path: Path) -> None:
     assert (only["what"], only["pairs"], only["helped"]) == ("switched on", 3, 3)
 
 
+def test_scores_on_data_it_trained_on_do_not_count(tmp_path: Path) -> None:
+    long = {"epochs": 60}
+    project(
+        tmp_path,
+        "p",
+        [(START, 100.0), (long, 80.0), (long | {"all_data": True}, 3.0)],
+        long | {"all_data": True},
+    )
+    p = read_project(tmp_path / "p", "val_error", -1)
+    assert p is not None and p["own"] == pytest.approx(0.2) and p["changed"] == {"epochs": 60}
+
+
 def test_command(earlier: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "brain" / "EXPERIENCE.md"
     assert main([str(earlier), "--metric", "val_error", "--better", "lower", "--out", str(out)]) == 0

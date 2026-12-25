@@ -51,6 +51,8 @@ def read_project(folder: Path, metric: str, sign: int) -> dict[str, Any] | None:
             continue
         settings = row.get("recipe", row.get("config")) if isinstance(row, dict) else None
         score = row.get(metric) if isinstance(row, dict) else None
+        if _flat(settings) and settings.get("all_data"):
+            continue  # it was trained on the validation data as well, so its score says nothing
         if not _flat(settings) or isinstance(score, bool) or not isinstance(score, int | float):
             continue
         settings = {**start, **settings} if _flat(start) else settings
@@ -60,6 +62,7 @@ def read_project(folder: Path, metric: str, sign: int) -> dict[str, Any] | None:
         same[1].append(float(score))
     if not tried:
         return None
+    best = {k: v for k, v in best.items() if k != "all_data"} if _flat(best) else best
     runs = [(s, st.fmean(x)) for s, x in tried if st.fmean(x) == st.fmean(x)]
     first = start if _flat(start) else runs[0][0]
     final = {**first, **best} if _flat(best) else max(runs, key=lambda r: sign * r[1])[0]
@@ -149,8 +152,9 @@ def page(folder: str | Path, metric: str, better: str) -> str:
     ]
     lines += ["## Start from here", ""]
     lines += [
-        "All of this was learned on other data, so it is a guess here. Run today's model once, and then each of these once, as",
-        "they are. Take the best of them as the version to improve. That costs a few runs and saves the search that led there.",
+        "All of this was learned on other data, so it is a guess here. Run today's model once, then each of these once, as they",
+        "are, and average their predictions. That average is the model to beat. A model of your own should be judged by what",
+        "it adds to the average. Do not pick one of them by its score on a small validation set: that is mostly chance.",
         "",
     ]
     for i, p in enumerate(order[:START_FROM], 1):

@@ -1,11 +1,12 @@
 """What is the best way to use experience? Several ways to combine earlier projects with a session's own model.
 
-usage: blend.py OUT_DIR MEMORY_DIR [--parallel 8]
+usage: blend.py OUT_DIR MEMORY_DIR [--own DIR] [--parallel 8]
 
 Uses finished sessions and no Claude. On every division, the three projects that the page of experience puts first are
 trained, and what the two sessions on that division handed in, once on the training batteries and once on the
 training and validation batteries together ("all data"). Then their predictions are averaged in a few simple ways, and the
-error on the hidden batteries is compared. Writes blend.jsonl with the predictions' errors, and prints the table.
+error on the hidden batteries is compared. Writes blend.jsonl and prints the table. OUT_DIR holds the earlier sessions. With
+--own, the sessions' own models come from another folder of sessions, on other divisions.
 """
 
 from __future__ import annotations
@@ -34,21 +35,24 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("out", type=Path)
     p.add_argument("memory", type=Path)
+    p.add_argument("--own", type=Path)
     p.add_argument("--parallel", type=int, default=8)
     a = p.parse_args()
     out, memory = a.out.resolve(), a.memory.resolve()
-    sessions = [json.loads(x) for x in (out / "sessions.jsonl").read_text(encoding="utf-8").splitlines()]
+    own_out = (a.own or a.out).resolve()
+    sessions = [json.loads(x) for x in (own_out / "sessions.jsonl").read_text(encoding="utf-8").splitlines()]
     places = sorted({(s["lab"], s["round"]) for s in sessions})
-    if (memory / "XJTU-key.json").exists() and not any(lab == "XJTU" for lab, _ in places):
+    arms = list(dict.fromkeys(s["arm"] for s in sessions))
+    if not a.own and (memory / "XJTU-key.json").exists() and not any(lab == "XJTU" for lab, _ in places):
         places += [("XJTU", r) for r in range(4)]  # nobody worked there: only the earlier projects
     jobs = []
     for lab, r in places:
         tables = split(lab, r)
         more = {**tables, "train": pd.concat([tables["train"], tables["val"]], ignore_index=True)}
-        members = {f"page {i}": x for i, x in enumerate(first_on_page(memory, lab), 1)}
-        members |= {x: f"{lab}-r{r}-{x}" for x in ("plain", "hypotrek") if (out / f"{lab}-r{r}-{x}").exists()}
+        members = {f"page {i}": out / x for i, x in enumerate(first_on_page(memory, lab), 1)}
+        members |= {x: own_out / f"{lab}-r{r}-{x}" for x in arms if (own_out / f"{lab}-r{r}-{x}").exists()}
         for member, project in members.items():
-            start, best = handed_in(out / project / "handed_in")
+            start, best = handed_in(project / "handed_in")
             if member == "page 1":
                 jobs.append(((lab, r), "today", project, start, tables))
             jobs += [
@@ -57,7 +61,7 @@ def main() -> None:
             ]
     print(f"{len(jobs)} trainings", flush=True)
     with ThreadPoolExecutor(a.parallel) as pool:
-        found = pool.map(lambda j: predictions(out / j[2], j[3], j[4]), jobs)
+        found = pool.map(lambda j: predictions(j[2], j[3], j[4]), jobs)
         got = {(j[0], j[1]): x for j, x in zip(jobs, found)}
 
     def error(place: tuple[str, int], members: list[str], part: str) -> float:
@@ -75,7 +79,7 @@ def main() -> None:
         "page 3": ["page 3"],
         "average of the page's three": page,
     }
-    for own in ("plain", "hypotrek"):
+    for own in arms:
         ways |= {
             own: [own],
             f"{own} + the page's three": [own, *page],
@@ -85,27 +89,25 @@ def main() -> None:
     table: dict[str, dict[tuple[str, int], float]] = {}
     for name, members in ways.items():
         table[name] = {x: 1 - error(x, members, "hidden") / error(x, ["today"], "hidden") for x in places}
-        if any(m.split(" all")[0] in ("plain", "hypotrek") for m in members):
-            table[name] = {x: g for x, g in table[name].items() if (x, "plain") in got}
+        if any(m.split(" all")[0] in arms for m in members):
+            table[name] = {x: g for x, g in table[name].items() if (x, arms[0]) in got}
     chosen = {x: min(page, key=lambda m: error(x, [m], "val")) for x in places}
     table["of the three, best on validation"] = {
         x: 1 - error(x, [m], "hidden") / error(x, ["today"], "hidden") for x, m in chosen.items()
     }
-    with open(out / "blend.jsonl", "w", encoding="utf-8") as f:
+    with open(own_out / "blend.jsonl", "w", encoding="utf-8") as f:
         for name, gains in table.items():
             f.writelines(
                 json.dumps({"way": name, "lab": lab, "round": r, "gain": round(g, 4)}) + "\n"
                 for (lab, r), g in gains.items()
             )
-    shared = [x for x in places if (x, "plain") in got]
+    shared = [x for x in places if (x, arms[0]) in got]
     print("Lower hidden error than today's model, a gain below -100% counts as -100%.\n")
-    print(
-        f"| Way | {len(shared)} divisions with sessions | against Claude alone | better in | worst | XJTU |"
-    )
+    print(f"| Way | {len(shared)} divisions with sessions | against {arms[0]} | better in | worst | XJTU |")
     print("|---|---|---|---|---|---|")
     for name, gains in table.items():
         g = {x: max(-1.0, v) if v == v else -1.0 for x, v in gains.items()}
-        d = [g[x] - max(-1.0, table["plain"][x]) for x in shared]
+        d = [g[x] - max(-1.0, table[arms[0]][x]) for x in shared]
         se = st.stdev(d) / len(d) ** 0.5 if len(d) > 1 else float("nan")
         rest = [v for x, v in g.items() if x not in shared]
         cells = [f"{st.fmean(g[x] for x in shared):.1%}", f"{st.fmean(d):+.1%} (se {se:.1%})"]

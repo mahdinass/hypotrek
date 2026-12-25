@@ -131,7 +131,21 @@ runs without one change, stays in the notes, so the notes arm also profits from 
 **Trial**: XJTU round 7, three arms, 3 sessions, memory from HUST, MIT and TJU. It decides nothing. Faults found are repaired in the open, then
 the plugin, memory and suite are frozen.
 
-**The test that counts**: HUST, MIT and TJU, rounds 5 and 6, three arms, 18 sessions.
+**Result of the trial** (3 sessions, 2026-12-25, plugin and suite 89a02cb). Gain over 9 divisions, and on the own one: fresh 26.2% (11.8%), notes 3.7%
+(-81.2%), hypotrek 21.1% (-15.6%). HypoTrek had by far the best validation error, 54.5% lower, and it did not hold. It had picked its
+starting project by one validation score, and then followed the noise of 14 validation batteries for 34 runs. One of the three
+projects on the page, trained as it was, gave 29.5%.
+
+**What changed after it.** `blend.py` compared 21 ways to use experience on the 12 divisions of the earlier test (rounds 1 to 4), without Claude.
+Claude alone had 28.8% there. Picking the best of the page's three by validation error gave 23.9%, their average 29.9%, their average
+trained on the validation batteries too 33.8%, and that average with the session's own model 34.6% to 35.3%. So the skill now says: average the
+page's three, search for a model that adds to the average, and train on all labelled data at the end. These numbers chose the method, so
+they are flattering and prove nothing.
+
+**Trial 2**: XJTU rounds 7 and 8, only `hypotrek`, 2 sessions, to see that the new instructions can be followed within the limits.
+
+**The test that counts**: HUST, MIT and TJU, rounds 5 and 6, three arms, 18 sessions. The laboratories are the ones that `blend.py` used, the divisions
+are new.
 
 **Main measure** (`wide.py`). One division has few hidden batteries, and a few long-lived ones decide its result. So each handed-in project is trained
 on its own division and on 8 new divisions of its laboratory, the same for every arm. Its gain is how much lower its hidden error is than that of
@@ -145,7 +159,9 @@ result is "no difference shown".
 3. `notes` against `fresh`: does memory help by itself?
 
 HypoTrek is said to help make better models only if it passes both 1 and 2. Also shown, without a rule: the gain on the own division
-alone, and the why, from `grade.py`. Trainings inside `earlier/` get around the limit. They are counted (`runs_outside`) and reported.
+alone, and the why, from `grade.py`. Averaging and training on all data are known tricks that need no HypoTrek, only somebody who says when to use
+them and what to average. So `blend.py --own` also shows what `fresh` and `notes` would have reached if their models had been trained on all data,
+and averaged with the page's three. Trainings inside `earlier/` get around the limit. They are counted (`runs_outside`) and reported.
 
 **Known limits.** Six pairs can only show a large difference. In the new divisions, some hidden batteries were seen by the session as training or validation
 batteries when it chose its settings, equally in every arm, so only the own division is fully unseen. The earlier projects solve the same kind of

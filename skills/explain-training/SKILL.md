@@ -51,12 +51,25 @@ If there is a `brain/EXPERIENCE.md`, or a folder with finished projects on the s
 model. Without the page, make it first: `python -m hypotrek.experience earlier/ --metric val_error --better lower --out
 brain/EXPERIENCE.md` (it reads `runs/log.jsonl` and `recipes/` in every project). Then:
 
-1. Run today's model once, then each project under "Start from here" once, with its own code (copied into this project under a name of its
-   own, so that the run is logged here) and its best settings. Take the winner over as the version to improve, code included, and keep every change of it switchable.
-2. Do not search again for what several projects already found. Spend the runs on what the winner lacks: the ideas listed on
-   the page, and above all new ones of your own that no project tried. The aim is to get past the earlier projects, and
-   not to repeat them.
-3. What the page says is a guess for this data. If all of them do worse here than today's model, say so and search freely.
+1. **Rebuild the first three.** Run today's model once, then each project under "Start from here" once, as it is: its own
+   code, copied into this project under a name of its own so that the run is logged here, with its best settings. Keep the
+   validation predictions of each run in a file.
+2. **Average their predictions.** That is the model to beat. Do not drop two of them because one has the best score: with a
+   small validation set that score is mostly chance, and the average did better than the winner in our tests.
+3. **Search for a model of your own to add to the average.** Begin with the first project on the page. Judge each run by
+   the error of the average with its predictions in it, which costs no run, and by its own error. A model that is
+   different and nearly as good adds more than a copy of what is there. Do not search again for what several projects
+   already found: try the ideas that the page lists and, in at least a third of these runs, new ones that no project had.
+4. **Hand in the average**: the three projects and your own model as one recipe, where a setting switches each member on.
+   Run it once as it is, so that its validation error is known. Mind the time that a run may take: train the members side
+   by side in processes, and let a project that averages many seeds use fewer.
+5. **Then train it on all labelled data.** When nothing is left to choose, add the validation data to the training data, as
+   a setting `all_data` that is off in today's version, run it once to see that it works, and hand in that one. Its
+   error on the validation data means nothing any more: report the one from step 4, and say so. Leave this step out if the
+   validation data may not be trained on, or if a member uses them to stop early.
+
+What the page says is a guess for this data. If all three do worse here than today's model, say so and search freely.
+Taking the result apart (below) then also answers what the earlier projects gave and what your own model added.
 
 ## 1. Before a comparison: plan how you will know why
 
