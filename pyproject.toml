@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "hypotrek"
 version = "0.3.0"
-description = "Plans machine learning comparisons so that you can conclude why one version did better, with a Claude Code plugin and a local MCP research lab."
+description = "Plans machine learning comparisons so that you can conclude why one version did better, as a Claude Code plugin and a Python module."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "The HypoTrek Authors" }]
-keywords = ["mcp", "a2a", "agentic-ai", "multi-agent-systems", "machine-learning", "autonomous-research", "reproducibility", "experiment-tracking"]
+keywords = ["machine-learning", "claude-code", "claude-code-plugin", "ablation", "experiments", "explainability", "reproducibility", "pytorch"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
@@ -24,27 +24,22 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-dependencies = [
+dependencies = ["numpy>=1.26"]
+
+[project.optional-dependencies]
+torch = [
+    "torch>=2.4",
+]
+# The frozen lab of v0.3.0 (hypotrek.lab), used by its tests and the recorded benchmarks.
+lab = [
     "mcp>=2.3,<3",
-    "numpy>=1.26",
     "pandas>=2.1",
     "scikit-learn>=1.4",
     "scipy>=1.11",
     "pyarrow>=15",
     "cryptography>=42",
 ]
-
-[project.optional-dependencies]
 boosting = ["xgboost>=2.0", "lightgbm>=4.3"]
-torch = [
-    "torch>=2.4",
-]
-# Agent2Agent (A2A) endpoints for collaborative studies. A2A protocol 1.0 via the official SDK.
-a2a = [
-    "a2a-sdk[http-server]>=1.4.1,<1.5",
-    "uvicorn>=0.30",
-    "httpx>=0.28",
-]
 
 [project.scripts]
 hypotrek = "hypotrek.cli:main"
@@ -58,6 +53,7 @@ Releases = "https://github.com/mahdinass/hypotrek/releases"
 
 [dependency-groups]
 dev = [
+    "hypotrek[lab]",
     "pytest>=8",
     "pytest-timeout>=2.3",
     "ruff>=0.8",
@@ -67,7 +63,7 @@ dev = [
 packages = ["src/hypotrek"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/hypotrek", "tests", "examples", "docs", "README.md", "LICENSE", "CHANGELOG.md"]
+include = ["src/hypotrek", "tests", "docs", "README.md", "LICENSE", "CHANGELOG.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

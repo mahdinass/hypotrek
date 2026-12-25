@@ -1,41 +1,40 @@
 from __future__ import annotations
 
-from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
 from hypotrek.cli import main
 
-
-def test_init_status_verify(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    lab = str(tmp_path / "lab")
-    assert main(["--lab", lab, "init"]) == 0
-    assert (tmp_path / "lab" / "lab.json").exists()
-    assert (tmp_path / "lab" / ".gitignore").read_text(encoding="utf-8").strip().endswith("*")
-    assert main(["--lab", lab, "status"]) == 0
-    assert '"datasets": []' in capsys.readouterr().out
-    assert main(["verify", "--lab", lab]) == 0
-
-
-def test_status_without_lab_fails_cleanly(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["--lab", str(tmp_path / "missing"), "status"]) == 2
-    assert "hypotrek init" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    "client,needle",
-    [
-        ("claude", "claude mcp add"),
-        ("codex", "[mcp_servers.hypotrek]"),
-        ("gemini", "agy mcp add hypotrek --"),
-    ],
-)
-def test_setup_prints_registration(client: str, needle: str, capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["setup", client]) == 0
-    assert needle in capsys.readouterr().out
+LAB_ONLY = ("mcp", "pandas", "sklearn", "scipy", "pyarrow", "cryptography", "hypotrek.lab")
 
 
 def test_doctor(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["doctor"]) == 0
+    assert "numpy" in capsys.readouterr().out
+
+
+def test_help_offers_only_what_is_for_users(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["--help"])
     out = capsys.readouterr().out
-    assert "scikit-learn" in out and "mcp" in out
+    assert "preflight" in out and "explain" in out
+    assert "serve" not in out and "evidence" not in out and "--lab" not in out
+
+
+def test_everything_but_the_lab_works_without_the_lab_s_packages() -> None:
+    code = f"""
+import sys
+for name in {LAB_ONLY!r}:
+    sys.modules[name] = None  # importing it now raises ImportError
+import hypotrek.adviser, hypotrek.brain, hypotrek.causes, hypotrek.explain, hypotrek.failure_map
+import hypotrek.recorder, hypotrek.why
+from hypotrek.cli import main
+assert main(["doctor"]) == 0
+assert main(["preflight"]) == 0
+assert main(["status"]) == 2
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert "'lab' extra" in done.stderr

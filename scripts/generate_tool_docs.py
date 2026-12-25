@@ -1,4 +1,4 @@
-"""Regenerate docs/tools.md from the live MCP tool definitions.
+"""Regenerate docs/lab/tools.md from the live MCP tool definitions.
 
 uv run python scripts/generate_tool_docs.py
 """
@@ -13,9 +13,9 @@ from pathlib import Path
 
 from mcp import Client
 
-from hypotrek.server import build_server
+from hypotrek.lab.server import build_server
 
-OUT = Path(__file__).resolve().parents[1] / "docs" / "tools.md"
+OUT = Path(__file__).resolve().parents[1] / "docs" / "lab" / "tools.md"
 
 GROUPS = {
     "Orientation": ["lab_overview", "models_catalog"],

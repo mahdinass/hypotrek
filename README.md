@@ -130,15 +130,16 @@ python -m hypotrek.why why.json                # check the plan and count the ru
 python -m hypotrek.why why.json results.csv    # the conclusion
 ```
 
-The [guide](docs/explain-runs.md) describes the format. Whether other agents, such as Codex or Gemini, plan maps as
-reliably has not been tested.
+The [guide](docs/explain-runs.md) describes the format. HypoTrek is built for and tested with Claude Code only; whether
+other agents plan maps as reliably is not known.
 
-## The HypoTrek lab
+## What was left behind
 
-The repository also holds the project's first part: a local MCP server in which agents run pre-registered experiments
-on tabular data, with metrics that the lab computes and a signed record. It works as specified, but two benchmarks found no
-detectable advantage in model quality. It is documented in [docs/lab.md](docs/lab.md), and its latest release is
-[v0.3.0](https://github.com/mahdinass/hypotrek/releases/tag/v0.3.0).
+HypoTrek began as something else: a lab in which agents ran pre-registered experiments on tabular data, later in teams.
+Two benchmarks found no detectable gain in model quality, and a team of two agents used about five times the sessions of
+one ([results](benchmarks/collab_benchmark/results/stage3.md)). The team code is removed. The lab is frozen: it stays in
+`src/hypotrek/lab` for its tests and the recorded benchmarks, and is not offered as a tool.
+[v0.3.0](https://github.com/mahdinass/hypotrek/releases/tag/v0.3.0) has both, and [docs/lab](docs/lab/README.md) describes them.
 
 ## Documentation
 
@@ -146,13 +147,8 @@ detectable advantage in model quality. It is documented in [docs/lab.md](docs/la
 |---|---|
 | [Explain a result](docs/explain-runs.md) | the reason map, the recorder and the failure map |
 | [Benchmarks](benchmarks/README.md) | every protocol and result, including those that found no benefit |
-| [The lab](docs/lab.md) | setup, evidence and limits of the MCP research lab |
 | [Validation](docs/validation.md) | what has been demonstrated and what has not |
 | [Changelog](CHANGELOG.md) | version history |
-
-More on the lab: [architecture](docs/architecture.md), [scientific integrity](docs/scientific-integrity.md),
-[collaboration](docs/collaboration.md), [tools](docs/tools.md), [extending](docs/extending.md),
-[Claude Code](docs/integrations/claude-code.md) and [Codex](docs/integrations/codex.md) setup.
 
 ## Contributing
 

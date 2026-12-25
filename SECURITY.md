@@ -22,11 +22,9 @@ In scope:
 - Ways for an agent in a managed study to act without the required identity or capability, or to
   act as another agent.
 - Secrets from the server environment reaching sandboxed experiment code.
-- A2A endpoints accepting tasks without the bearer token, or binding to a non-loopback address.
 - Path traversal or code execution through tool arguments outside documented code mode.
 
-The documented limits in [docs/scientific-integrity.md](docs/scientific-integrity.md) and
-[docs/collaboration.md](docs/collaboration.md#security-boundaries) are known and not considered
+The documented limits in [docs/lab/scientific-integrity.md](docs/lab/scientific-integrity.md) are known and not considered
 vulnerabilities. For example: an agent with shell access reading your lab key, or agent-written
 model code reading your files under the default (non-Docker) sandbox.
 
@@ -36,4 +34,4 @@ HypoTrek stores everything locally: the lab directory (data, results) and the la
 `~/.hypotrek/keys` (or `$HYPOTREK_HOME/keys`). Do not commit lab directories or keys; the lab creates
 its own `.gitignore`. Back up the key if you need to keep a lab verifiable. HypoTrek makes no model
 API calls and sends no telemetry; network access is only used for optional dataset downloads
-(OpenML) and, in collaborative studies, for A2A traffic on the loopback interface.
+(OpenML).

@@ -17,28 +17,35 @@ cd hypotrek
 uv sync                      # creates .venv with dev dependencies
 uv run pytest -m "not slow"  # fast tests
 uv run pytest                # everything, including end-to-end runs
-uv run ruff check src tests examples scripts benchmarks/collab_benchmark
-uv run ruff format --check src tests examples scripts benchmarks/collab_benchmark
-uv run python examples/scripted_study.py   # end-to-end study over MCP, no API keys
+uv run ruff check src tests docs/lab/examples scripts
+uv run ruff format --check src tests docs/lab/examples scripts
+uv run python docs/lab/examples/scripted_study.py   # only after changes to the lab
 ```
 
 The slow tests launch real worker and sandbox processes; they take a few minutes. Optional parts
-have their own tests: `uv sync --extra a2a` for `tests/test_collab.py`, PyTorch for
-`tests/test_torch.py`, and Docker with `HYPOTREK_TEST_DOCKER=1` for `tests/test_docker.py`.
+have their own tests: PyTorch for `tests/lab/test_torch.py` and `tests/test_recorder.py`, and
+Docker with `HYPOTREK_TEST_DOCKER=1` for `tests/lab/test_docker.py`.
 
 Nothing in the test suite or CI calls a paid API or needs an agent CLI. The agent benchmarks in
 `benchmarks/` do run real Claude Code and Codex sessions and are not part of CI.
 
+## Where things are
+
+- **The product:** `.claude-plugin/`, `hooks/`, `skills/`, and the modules directly in `src/hypotrek/`. Apart from numpy (for the
+  adviser) and PyTorch (for the recorder) they need only the standard library, and must not import `hypotrek.lab`.
+- **Frozen:** `src/hypotrek/lab/`, `tests/lab/` and `docs/lab/`. Fixes that keep it running are fine; new features are not.
+- **Records:** `benchmarks/`, see below.
+
 ## Guidelines
 
 - **Integrity first.** Any change that touches data access, scoring, verdicts, or the ledger needs a
-  test that fails if the guarantee is broken. Read [scientific integrity](docs/scientific-integrity.md)
+  test that fails if the guarantee is broken. Read [scientific integrity](docs/lab/scientific-integrity.md)
   first.
 - **Keep the MCP layer thin.** Put rules in `Lab`; tools only translate arguments and errors.
 - **Agent-facing text is UX.** Tool descriptions and error messages are read by models. Say what the
   tool is for, when to use it, and what to do after an error.
 - **No provider lock-in.** Nothing in the core may depend on a specific LLM vendor.
-- **Tests and docs ship with the change.** If you add or change a tool, regenerate `docs/tools.md` with
+- **Tests and docs ship with the change.** If you add or change a tool, regenerate `docs/lab/tools.md` with
   `uv run python scripts/generate_tool_docs.py`.
 
 ## Pull requests
@@ -53,7 +60,7 @@ Nothing in the test suite or CI calls a paid API or needs an agent CLI. The agen
 Use the [issue templates](https://github.com/mahdinass/hypotrek/issues/new/choose). For a bug,
 include the HypoTrek version (`hypotrek --version`), `hypotrek doctor` output, your MCP client, and
 the smallest set of steps that reproduces the problem. Never attach private datasets, your lab
-key, agent tokens, or `collab/<study>/secrets.json`.
+key or agent tokens.
 
 Research feedback is welcome too: problems with the benchmark protocols or analyses, results that
 do not replicate, or tasks on which HypoTrek's safeguards should make a difference.

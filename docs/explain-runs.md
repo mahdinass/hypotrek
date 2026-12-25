@@ -239,15 +239,6 @@ hook needs Python 3 on the path. It works on Windows with Git Bash. It is not sh
 Code better: in a [pilot](../benchmarks/claude_benchmark/results/README.md) on six small projects, Claude solved
 all six with and without it, and the plugin cost about 45% more output tokens.
 
-## Use it from Claude Code, Codex or Gemini through MCP
-
-Register the MCP server with `hypotrek setup claude`, `hypotrek setup codex` or
-`hypotrek setup gemini`, which print the exact command. The agent then has `training_preflight`,
-`training_explain` and `training_compare`.
-
-The Gemini commands follow Google's documentation for the Antigravity CLI and the Gemini CLI. They
-have not been tried with either tool yet.
-
 ## What it looks for
 
 Seventeen causes: bad values in the data, gradients that are not cleared, frozen layers, softmax applied
