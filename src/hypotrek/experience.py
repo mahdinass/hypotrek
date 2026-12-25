@@ -99,9 +99,10 @@ def single_changes(projects: list[dict[str, Any]], sign: int) -> list[dict[str, 
                 if new == p["start"].get(k):  # always seen from today's side
                     old, new, before, after = new, old, y, x
                 numbers = all(isinstance(v, int | float) and not isinstance(v, bool) for v in (old, new))
-                what = ("higher" if new > old else "lower") if numbers and old else f"{old} to {new}"
-                if numbers and not old:
-                    what = "switched on"
+                if bool(old) != bool(new):  # 0, false, null and a missing setting are all "off"
+                    what = "switched on" if new else "switched off"
+                else:
+                    what = ("higher" if new > old else "lower") if numbers else f"{old} to {new}"
                 g = gain(before, after, sign)
                 if g is not None:
                     found.setdefault((k, what), []).append((p["name"], g))

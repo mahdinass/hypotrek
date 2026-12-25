@@ -124,6 +124,10 @@ The notes arm is the one that matters for HypoTrek. If memory helps and `hypotre
 the validation batteries of those other laboratories (`carry.jsonl`). HypoTrek paid for that with extra trainings that the notes arm did not have,
 which is part of what it offers and is not free. Nothing measured on today's laboratory or on hidden batteries is in it. `memory.py` makes it.
 
+Half of the earlier projects were made with HypoTrek, and nine of their reports or programs named it or its plan file. A check before the first session
+found this. The names are replaced and recorder files left out, the same for both arms. What those projects found out, such as their
+runs without one change, stays in the notes, so the notes arm also profits from HypoTrek's earlier work. That makes question 2 stricter.
+
 **Trial**: XJTU round 7, three arms, 3 sessions, memory from HUST, MIT and TJU. It decides nothing. Faults found are repaired in the open, then
 the plugin, memory and suite are frozen.
 

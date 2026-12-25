@@ -66,6 +66,16 @@ def test_runs_seen_from_the_side_of_the_first_version(tmp_path: Path) -> None:
     assert found["epochs", "higher"] > 0 and ("epochs", "lower") not in found
 
 
+def test_off_is_written_in_many_ways(tmp_path: Path) -> None:
+    for i, off in enumerate((None, False, 0)):
+        project(
+            tmp_path / "e", f"p{i}", [(START | {"trend": off}, 100.0), (START | {"trend": 20}, 90.0)], START
+        )
+    found = [read_project(tmp_path / "e" / f"p{i}", "val_error", -1) for i in range(3)]
+    (only,) = single_changes(found, -1)  # type: ignore[arg-type]
+    assert (only["what"], only["pairs"], only["helped"]) == ("switched on", 3, 3)
+
+
 def test_command(earlier: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "brain" / "EXPERIENCE.md"
     assert main([str(earlier), "--metric", "val_error", "--better", "lower", "--out", str(out)]) == 0

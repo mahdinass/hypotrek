@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -41,7 +42,9 @@ OURS = (
     "__pycache__",
     ".claude",
     "data",
+    "rec",
 )
+NEUTRAL = (("hypotrek", "runlog"), ("why.json", "plan.json"), ("explain-training", "run-planning"))
 
 
 def trains_on_validation(folder: Path, lab: str, round_: int) -> bool:
@@ -76,6 +79,24 @@ def trains_on_validation(folder: Path, lab: str, round_: int) -> bool:
     return not np.allclose(*predicted, rtol=1e-3, atol=1e-2)
 
 
+def neutral(folder: Path) -> None:
+    """Half of the projects were made with HypoTrek. Take its name out, for both arms, or the notes would advertise it."""
+    for path in (x for x in folder.rglob("*") if x.is_file()):
+        raw = path.read_bytes()
+        for word, instead in NEUTRAL:
+            raw = re.sub(re.escape(word).encode(), instead.encode(), raw, flags=re.IGNORECASE)
+        if path.suffix in (".md", ".py", ".json", ".jsonl", ".txt", ".csv"):
+            path.write_bytes(raw)
+    left = [
+        str(x.relative_to(folder))
+        for x in folder.rglob("*")
+        if any(w.encode() in str(x.relative_to(folder)).lower().encode() for w, _ in NEUTRAL)
+        or (x.is_file() and any(w.encode() in x.read_bytes().lower() for w, _ in NEUTRAL))
+    ]
+    if left:
+        raise SystemExit(f"{folder.name} still names the tool: {left[:5]}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("out", type=Path)
@@ -107,6 +128,7 @@ def main() -> None:
             to = memory / lab / "earlier" / f"project-{i:02}"
             key[to.name] = name
             shutil.copytree(out / name / "handed_in", to, ignore=shutil.ignore_patterns(*OURS))
+            neutral(to)
             results = [
                 {
                     "place": f"{r['lab']} {r['round']}",
