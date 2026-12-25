@@ -48,8 +48,8 @@ def divide(tables: dict[str, pd.DataFrame], fold: int) -> dict[str, pd.DataFrame
     return {"train": both[~both["cell"].isin(held)], "val": pd.concat(parts), "hidden": tables["hidden"]}
 
 
-def fit(folder: Path, settings: dict, tables: dict[str, pd.DataFrame]) -> dict | None:
-    """The error of every single battery, or None if this recipe can no longer be trained."""
+def predictions(folder: Path, settings: dict, tables: dict[str, pd.DataFrame]) -> pd.DataFrame | None:
+    """What a recipe predicts for the validation and hidden batteries, or None if it can no longer be trained."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         work = Path(tmp) / "project"
         shutil.copytree(folder / "handed_in", work, ignore=shutil.ignore_patterns("runs", "predictions.csv"))
@@ -71,10 +71,16 @@ def fit(folder: Path, settings: dict, tables: dict[str, pd.DataFrame]) -> dict |
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return None
         both = both.merge(p, on=["cell", "cycle"], how="left")
-        off = (both["cycles_left"] - both["predicted"]).abs()
-        if done.returncode or off.isna().any():
-            return None
-        return {k: round(float(x), 3) for k, x in off.groupby(both["cell"]).mean().items()}
+        return None if done.returncode or both["predicted"].isna().any() else both
+
+
+def fit(folder: Path, settings: dict, tables: dict[str, pd.DataFrame]) -> dict | None:
+    """The error of every single battery, or None if this recipe can no longer be trained."""
+    p = predictions(folder, settings, tables)
+    if p is None:
+        return None
+    off = (p["cycles_left"] - p["predicted"]).abs()
+    return {k: round(float(x), 3) for k, x in off.groupby(p["cell"]).mean().items()}
 
 
 def recipes_of(folder: Path) -> tuple[list[dict], list[float]]:
