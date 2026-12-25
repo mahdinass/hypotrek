@@ -1,6 +1,6 @@
 """What is the best way to use experience? Several ways to combine earlier projects with a session's own model.
 
-usage: blend.py OUT_DIR MEMORY_DIR [--own DIR] [--first 3] [--parallel 8]
+usage: blend.py OUT_DIR MEMORY_DIR [--own DIR] [--first 3] [--median] [--parallel 8]
 
 Uses finished sessions and no Claude. On every division, the three projects that the page of experience puts first are
 trained, and what the two sessions on that division handed in, once on the training batteries and once on the
@@ -38,6 +38,9 @@ def main() -> None:
     p.add_argument("out", type=Path)
     p.add_argument("memory", type=Path)
     p.add_argument("--own", type=Path)
+    p.add_argument(
+        "--median", action="store_true", help="combine the predictions by the median, as HypoTrek does"
+    )
     p.add_argument("--first", type=int, default=3, help="how many projects of the page to train")
     p.add_argument("--parallel", type=int, default=8)
     a = p.parse_args()
@@ -71,7 +74,8 @@ def main() -> None:
         tables = [t for m in members if (t := got.get((place, m))) is not None]
         if not tables:
             return float("nan")
-        guess = np.mean([t["predicted"].clip(0) for t in tables], axis=0)
+        combine = np.median if a.median else np.mean
+        guess = combine([t["predicted"].clip(0) for t in tables], axis=0)
         off = (tables[0]["cycles_left"] - guess).abs()
         return float(off.groupby(tables[0]["cell"]).mean().filter(regex=f"^{part}/").mean())
 

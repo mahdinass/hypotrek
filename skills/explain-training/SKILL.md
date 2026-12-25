@@ -49,7 +49,7 @@ so that the next map starts wiser. For many setups at once, call it for each.
 
 If there is a `brain/EXPERIENCE.md`, or a folder with finished projects on the same kind of problem, do not start from today's
 model. The best earlier projects together, trained on today's data, are the first version to beat. Put them into the
-project, ready to train (it reads `runs/log.jsonl` and `recipes/` in every project, and writes the page if there is none):
+project, ready to train (it reads `runs/log.jsonl` and `recipes/` in every project, and prints the page):
 
 ```bash
 python -m hypotrek.experience earlier/ --metric val_error --better lower --into .   # inherited/ and inherited.py
