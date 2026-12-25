@@ -44,7 +44,13 @@ Three later additions were tested in the same way, each against the plugin witho
 No conclusion was wrong. The last row is accuracy or R² on 16 small projects, better in 11 and worse in 3 (t = 2.24). Two other
 additions showed no benefit and were left out. ([All of it](benchmarks/next_four/README.md))
 
-**What this does not show.** The comparisons were small, and were written by HypoTrek's author to have a clear answer. One
+**On a real problem it explains more, but does not make the model better.** In 24 sessions on open battery data, Claude Code had 40 runs to
+improve a model. With HypoTrek it could back up 3.1 answers about why per session, against 0.6 without, and named the most important change in
+7 of 12 sessions against 2 of 12. Both had 5 wrong answers. But the model was better *without* HypoTrek in 11 of 12 pairs (29.7% against 24.6% lower
+error), probably because the runs that explain are not spent on searching. Use it when you need to know why, not to win a
+leaderboard. ([Results](benchmarks/real_project/README.md))
+
+**What this does not show.** The other comparisons were small, and were written by HypoTrek's author to have a clear answer. One
 model was tested (Claude Sonnet 5.5). An [earlier test](benchmarks/claude_benchmark/results/README.md), on repairing broken training projects,
 found no benefit.
 
