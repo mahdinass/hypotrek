@@ -195,3 +195,38 @@ step itself is not asked about. Trainings inside `earlier/` get around the limit
 **Known limits.** Six pairs can only show a large difference. In the new divisions, some hidden batteries were seen by the session as training or validation
 batteries when it chose its settings, equally in every arm, so only the own division is fully unseen. The earlier projects solve the same kind of
 problem with the same start model, which is the best case for a memory. One problem, one model, and the author of the plugin wrote the test.
+
+### Result of the memory test
+
+Trial 4 met every condition. The 18 sessions ran on 2026-12-25 with plugin and suite c92866a. Lower hidden error than today's model:
+
+| | All 9 divisions | Own division |
+|---|---|---|
+| fresh | 28.5% | 27.1% |
+| notes | 27.8% | 26.8% |
+| hypotrek | 35.9% | 28.9% |
+
+1. `hypotrek` against `fresh`: +7.4 points, standard error 2.2, better in 6 of 6. Passed.
+2. `hypotrek` against `notes`: +8.1 points, standard error 2.6, better in 5 of 6. Passed.
+3. `notes` against `fresh`: -0.7 points, standard error 2.2. No difference shown.
+
+On the own division alone the lead over `fresh` is 1.8 points, standard error 3.4. The why was not better: 1.3 concluded on average, against 2.0 (`fresh`) and 0.8 (`notes`);
+the main change was right in 3, 1 and 0 of 6. The hypotrek arm used 237 runs, `fresh` 179 and `notes` 189.
+
+**What the rule did not see** (`tricks.py`, decided on after the result was known). Five of the six hypotrek models were also trained on the validation batteries, as the skill
+says, one notes model and no fresh one. So the rule was passed, but not by the memory alone:
+
+| All with all data, except where it says so | All 9 divisions | Own division |
+|---|---|---|
+| hypotrek without all data | 31.8% | 30.1% |
+| fresh | 34.2% | 32.0% |
+| fresh + its own next three recipes | 34.4% | 32.2% |
+| fresh + three earlier projects by chance | 35.6% | 32.5% |
+| the page's three, no session | 35.8% | 28.2% |
+| hypotrek, as handed in | 35.9% | 28.9% |
+| fresh + the page's three | 38.3% | 32.4% |
+
+Against `fresh` with all data the lead of `hypotrek` is 1.7 points, standard error 2.2: no difference shown. Adding the page's three to a fresh model gives 4.1 points
+(standard error 1.5), and they beat three by chance by 2.7, or by 1.6 without one earlier project that breaks down. The two rounds of a laboratory share the page's
+three and the new divisions, so all these standard errors are too small. It should not be said that HypoTrek's memory leads to better models before
+a new test, with a rule that keeps the two apart, has shown it.
