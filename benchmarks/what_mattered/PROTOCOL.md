@@ -19,4 +19,8 @@ right either way. This says what the changes do on these batteries, not on other
 **Pilot 1**: HUST-r1, MIT-r1 and TJU-r1, plain Claude Code only, 3 sessions. If it already answers nearly everything rightly, a tool has nothing to add to
 the answers, and at most to their price, and the plan changes.
 
+**The tool alone** (`tool.py`, no Claude): `hypotrek.takeapart` answers the same question on the pilot's cases with the same 40 runs. It
+undoes each change once, then puts every further run where most is still open, and undoes together everything that seems to do nothing.
+Its design was fixed on invented models before it saw a battery case.
+
 **The rule for the test that counts** is written here before it runs, on cases that no pilot used.
