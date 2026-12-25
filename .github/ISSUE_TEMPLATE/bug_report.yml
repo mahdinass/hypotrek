@@ -5,9 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        HypoTrek is maintained on a best-effort basis and feature development is paused, but bug
-        reports are read. Please do not attach private datasets, your lab key (`~/.hypotrek/keys`),
-        agent tokens or `collab/<study>/secrets.json`.
+        HypoTrek is maintained on a best-effort basis, and bug reports are read. Please do not
+        attach private datasets or keys.
   - type: textarea
     id: what
     attributes:
@@ -18,7 +17,7 @@ body:
     id: steps
     attributes:
       label: Smallest steps to reproduce
-      description: Commands, tool calls or a script. A `synthetic:` or `sklearn:` dataset is ideal.
+      description: Commands or a script, and the `why.json` or recorded run if there is one.
     validations:
       required: true
   - type: textarea
@@ -31,17 +30,18 @@ body:
   - type: input
     id: client
     attributes:
-      label: MCP client and version
-      placeholder: e.g. Claude Code 2.x, Codex CLI, scripted example, other
+      label: Claude Code version
+      placeholder: e.g. 2.x, or used without Claude Code
   - type: dropdown
     id: area
     attributes:
       label: Area
       options:
         - Installation or setup
-        - MCP tools and single-agent studies
-        - Collaborative studies (A2A, governance)
-        - Evidence, ledger or reports
-        - Sandbox, Docker or GPU
+        - Reason map
+        - Claude Code plugin (hook, skill)
+        - Saved conclusions and the adviser
+        - Recorder and failure map
+        - The frozen lab
         - Documentation
         - Other

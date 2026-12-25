@@ -19,12 +19,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --python 3.12
-      - run: uv run ruff check src tests examples scripts benchmarks/collab_benchmark
-      - run: uv run ruff format --check src tests examples scripts benchmarks/collab_benchmark
-      - name: Tool reference is up to date
+      - run: uv run ruff check src tests docs/lab/examples scripts
+      - run: uv run ruff format --check src tests docs/lab/examples scripts
+      - name: The lab's tool reference is up to date
         run: |
           uv run python scripts/generate_tool_docs.py
-          git diff --exit-code docs/tools.md
+          git diff --exit-code docs/lab/tools.md
 
   test:
     needs: lint
@@ -50,8 +50,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --python 3.12
-      - name: Scripted end-to-end study over MCP
-        run: uv run python examples/scripted_study.py
+      - name: Scripted end-to-end study in the lab
+        run: uv run python docs/lab/examples/scripted_study.py
 
   build:
     needs: lint
@@ -60,12 +60,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv build
-      - name: Install the wheel and run the CLI
+      - name: Install the wheel without the lab and run the CLI
         run: |
           uv venv /tmp/wheel-env
           uv pip install --python /tmp/wheel-env dist/*.whl
           /tmp/wheel-env/bin/hypotrek --version
           /tmp/wheel-env/bin/hypotrek doctor
+          /tmp/wheel-env/bin/hypotrek preflight --recorded train_loss || test $? -eq 1
+          /tmp/wheel-env/bin/python -m hypotrek.why --help
 
   torch:
     needs: lint
@@ -78,7 +80,7 @@ jobs:
       - name: Install CPU-only PyTorch
         run: uv pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: PyTorch tests
-        run: uv run --no-sync pytest -q tests/test_torch.py tests/test_recorder.py
+        run: uv run --no-sync pytest -q tests/lab/test_torch.py tests/test_recorder.py
 
   docker-sandbox:
     needs: lint
@@ -93,19 +95,4 @@ jobs:
       - name: Container sandbox tests
         env:
           HYPOTREK_TEST_DOCKER: "1"
-        run: uv run pytest -q tests/test_docker.py
-
-  a2a:
-    needs: lint
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv sync --python 3.12 --extra a2a
-      - name: A2A endpoints and the coordinator over real protocol messages
-        run: uv run --no-sync pytest -q tests/test_collab.py
+        run: uv run pytest -q tests/lab/test_docker.py

@@ -15,7 +15,7 @@ ENV PIP_NO_CACHE_DIR=1 PYTHONDONTWRITEBYTECODE=1
 # numpy objects, which need matching library versions.
 COPY pyproject.toml uv.lock README.md LICENSE /src/
 COPY src /src/src
-RUN pip install uv     && cd /src     && uv export --frozen --no-dev --no-emit-project --no-hashes --extra ${EXTRAS} > /tmp/requirements.txt     && pip install -r /tmp/requirements.txt     && pip install --no-deps /src     && pip uninstall -y uv     && rm -rf /src /tmp/requirements.txt
+RUN pip install uv     && cd /src     && uv export --frozen --no-dev --no-emit-project --no-hashes --extra lab --extra ${EXTRAS} > /tmp/requirements.txt     && pip install -r /tmp/requirements.txt     && pip install --no-deps /src     && pip uninstall -y uv     && rm -rf /src /tmp/requirements.txt
 
 # Run as an unprivileged user by default; the worker also passes the host user on Linux/macOS.
 RUN useradd --create-home --uid 10001 sandbox

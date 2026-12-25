@@ -8,15 +8,25 @@ All notable changes to this project are documented here. The format follows
 
 **Checkpoint, 2026-12-24.** HypoTrek is now centred on one question: why did a result come out as it did? In a test with
 rules set beforehand, Claude Code concluded 18 of 18 reasons with the plugin and 0 of 18 without it. The lab of v0.3.0
-is still here, documented in [docs/lab.md](docs/lab.md).
+is still here but frozen, documented in [docs/lab](docs/lab/README.md).
+
+### Removed
+
+- **Agent teams over A2A** (`hypotrek collab`, `hypotrek a2a`, the `a2a` extra). In 32 benchmark cells they gave no detectable gain for
+  about five times the agent sessions. The benchmark record stays; the code is in the `v0.3.0` tag.
+- **`hypotrek setup`** and the Codex and Gemini instructions. HypoTrek is built for Claude Code for now.
+
+### Changed
+
+- **The lab is internal.** It moved to `hypotrek.lab`, needs the `lab` extra, and is left out of the command's help. Installing
+  HypoTrek now brings only numpy.
 
 ### Added
 
 - **Explain a training run** ([guide](docs/explain-runs.md)). A flight recorder for PyTorch
   (`hypotrek.recorder.Recorder`), a check of what a run could not explain before it starts
   (`hypotrek preflight`), and a verdict afterwards that names a cause only when the recorded signals
-  support it (`hypotrek explain`). Agents get the same through `training_preflight`,
-  `training_explain` and `training_compare`.
+  support it (`hypotrek explain`).
 - **A Claude Code plugin** that holds an unrecorded PyTorch training run once, makes the recorder
   importable without installing it, and has Claude read the verdict before the next run.
 - **A failure map**: what could go wrong in a run, what must be logged to tell, and what is left
@@ -38,7 +48,6 @@ is still here, documented in [docs/lab.md](docs/lab.md).
 - A test of whether Claude Code can say why a result came out as it did, with and without the plugin
   (`benchmarks/why_benchmark`). In the full test, plain Claude Code
   concluded 0 of 18 reasons and the plugin 18 of 18, on small comparisons written by the plugin's author.
-- `hypotrek setup gemini` prints the setup for Google's Antigravity CLI and the Gemini CLI.
 - A benchmark of the explanations with two rounds. The first missed its pass mark and is kept.
 
 ### Documentation

@@ -6,6 +6,9 @@ historical records: protocols and results are not edited after the fact (correct
 errata), and rerunning them needs signed-in agent CLIs and, for the GPU check, a rented GPU. None
 of this runs in CI.
 
+The agent and collaboration benchmarks and the GPU validation were run against the lab of that time. To rerun
+one, check out the tag of its version (`v0.2.0` or `v0.3.0`): the lab has since moved, and the agent teams are removed.
+
 | Benchmark | Version | What it asks | Result | Files |
 |---|---|---|---|---|
 | **Why benchmark** | unreleased | Can Claude Code say why a result came out as it did, with and without the plugin? | **Improvement by the rule set beforehand**: 18 of 18 reasons concluded with the plugin, 0 of 18 without, none wrong, similar cost. Small comparisons written by the plugin's author, one model. A first pilot gave 3 of 9 against 0 of 9 and led to changes | [full test](why_benchmark/results/full-test.md), [first pilot](why_benchmark/results/README.md), [protocol](why_benchmark/PROTOCOL.md) |

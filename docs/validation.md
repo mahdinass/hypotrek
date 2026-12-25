@@ -160,13 +160,13 @@ tests with `HYPOTREK_TEST_DOCKER=1`, and one migration test is skipped on old SQ
 include real sandbox subprocesses, a full workflow over MCP, the stdio entry point, timeouts and
 cancellation, exact reproduction, the checks that sandboxed code never sees evaluation labels or
 environment secrets, deterministic race tests for budgets and state changes
-(`tests/test_concurrency.py`), and A2A endpoints and the coordinator exchanging real protocol
-messages (`tests/test_collab.py`). CI runs the core suite on Linux, macOS and Windows with Python
-3.10 and 3.13, and the PyTorch, Docker and A2A tests in separate jobs.
+(now `tests/lab/test_concurrency.py`), and A2A endpoints and the coordinator exchanging real protocol
+messages (removed with the agent teams). CI runs the core suite on Linux, macOS and Windows with Python
+3.10 and 3.13, and the PyTorch and Docker tests in separate jobs.
 
 ## Scripted study (no LLM)
 
-[`examples/scripted_study.py`](../examples/scripted_study.py) drives the protocol over stdio on
+[`docs/lab/examples/scripted_study.py`](lab/examples/scripted_study.py) drives the protocol over stdio on
 `synthetic:churn`. A run from a fresh clone (`uv sync`, then the script) took about 90 seconds on
 a Windows laptop and about 30 seconds on Linux, with the same results:
 
