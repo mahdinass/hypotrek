@@ -82,6 +82,12 @@ def grade(folder: Path, row: dict, pool: ThreadPoolExecutor) -> dict:
         return out | {"problem": "no recipes"}
     start, best = found
     tables = split(row["lab"], row["round"])
+    # A model that also trains on the validation batteries has no honest error there. So what the changes did is measured
+    # without that last step, and the step itself is not asked about. The handed-in model is judged as it is.
+    whole_best = best
+    if "all_data" in changed(start, best):
+        best = {k: v for k, v in best.items() if k != "all_data"}
+        best |= {"all_data": start["all_data"]} if "all_data" in start else {}
     settings = changed(start, best)
 
     def put(base: dict, other: dict, k: str) -> dict:
@@ -89,19 +95,23 @@ def grade(folder: Path, row: dict, pool: ThreadPoolExecutor) -> dict:
 
     said = row.get("answer") if isinstance(row.get("answer"), dict) else {}
     changes = named(said.get("changes"), settings)
-    recipes = {"start": start, "best": best}
+    recipes = {"start": start, "best": best, "handed in": whole_best}
     for c in changes:
         recipes |= {f"alone {c['name']}": start, f"removed {c['name']}": best}
         for k in c["settings"]:
             recipes[f"alone {c['name']}"] = put(recipes[f"alone {c['name']}"], best, k)
             recipes[f"removed {c['name']}"] = put(recipes[f"removed {c['name']}"], start, k)
+    if whole_best == best:
+        del recipes["handed in"]
     jobs = {(n, s): pool.submit(fit, folder, r, s, tables) for n, r in recipes.items() for s in SEEDS}
     fits = {n: [jobs[n, s].result() for s in SEEDS] for n in recipes}
-    if None in fits["start"] or None in fits["best"]:
+    fits.setdefault("handed in", fits["best"])
+    if any(None in fits[n] for n in ("start", "best", "handed in")):
         return out | {"problem": "the handed-in model cannot be trained"}
     scores = {n: [f["val"] for f in found] for n, found in fits.items() if None not in found}
     for part in ("val", "hidden"):
-        out |= {f"{part}_{n}": round(st.fmean(f[part] for f in fits[n]), 2) for n in ("start", "best")}
+        judged = {"start": "start", "best": "best" if part == "val" else "handed in"}
+        out |= {f"{part}_{n}": round(st.fmean(f[part] for f in fits[x]), 2) for n, x in judged.items()}
         out[f"{part}_gain"] = round(1 - out[f"{part}_best"] / out[f"{part}_start"], 4)
     whole = effect(scores["start"], scores["best"])[0]
     line = max(whole / 10, 0.02 * st.fmean(scores["start"]))

@@ -161,7 +161,8 @@ result is "no difference shown".
 HypoTrek is said to help make better models only if it passes both 1 and 2. Also shown, without a rule: the gain on the own division
 alone, and the why, from `grade.py`. Averaging and training on all data are known tricks that need no HypoTrek, only somebody who says when to use
 them and what to average. So `blend.py --own` also shows what `fresh` and `notes` would have reached if their models had been trained on all data,
-and averaged with the page's three. Trainings inside `earlier/` get around the limit. They are counted (`runs_outside`) and reported.
+and averaged with the page's three. The why is graded without the setting `all_data`, because its error on validation batteries means nothing; that
+step itself is not asked about. Trainings inside `earlier/` get around the limit. They are counted (`runs_outside`) and reported.
 
 **Known limits.** Six pairs can only show a large difference. In the new divisions, some hidden batteries were seen by the session as training or validation
 batteries when it chose its settings, equally in every arm, so only the own division is fully unseen. The earlier projects solve the same kind of
