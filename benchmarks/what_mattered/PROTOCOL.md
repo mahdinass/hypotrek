@@ -81,3 +81,21 @@ need new models. No new trainings: every plan draws its runs from the saved ones
 - **Enough:** a plan finds at least 75% of the important pairs on average over the three models and at least 60% in each, and at least 80% of what it
   reports is important. To be worth building, it must also find at least 15 points more than random pairs on average, and not less in any model.
 - Also reported: how many runs each plan would need for 75%, and how many clear pairs luck alone gives among 169.
+
+Result (2026-12-26): **no plan passes.** Averages over the three models, with one run per pair:
+
+| Plan | Important pairs found | HUST, MIT, TJU | Of what it reports, important | Runs needed for 75% |
+|---|---|---|---|---|
+| Random pairs | 45% | 69%, 25%, 41% | 64% | 61 |
+| Largest effects alone first | 74% | 87%, 49%, 85% | 67% | 46 |
+| Smallest effects alone first | 19% | 46%, 6%, 6% | 53% | 70 |
+| Shifts that overlap most | 46% | 65%, 39%, 34% | 62% | 64 |
+| Learning as it goes | 66% | 90%, 31%, 76% | 67% | 48 |
+
+The simplest plan is the best one, 29 points over random, and needs no predictions per battery. It falls short in MIT, where 13 changes give 78 pairs (about 70 runs
+for 75%), and a third of what it reports is not important, as one run per pair is too few. It also misses most backups, the pairs in which neither change seems to matter
+alone: 0.2 of 3.8 in MIT. Overlap finds 2.0 of those 3.8, but does no better than random over all, so that is a lead at most.
+
+**Luck:** if no two changes had any effect on each other, 0.4 of the 169 pairs would be called clear on average, and 2 or fewer in 95% of the cases (4,000 draws, the
+seeds of a model changing sign together because its pairs share runs). 47 were seen. Without the correction for 169 tests luck alone gives about 9, against 66 seen. With
+five seeds these draws are rough.
