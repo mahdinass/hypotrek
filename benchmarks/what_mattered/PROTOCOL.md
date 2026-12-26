@@ -30,4 +30,10 @@ Three cases, all with settings by name in a recipe, and mostly little luck betwe
 undoes each change once, then puts every further run where most is still open, and undoes together everything that seems to do nothing.
 Its design was fixed on invented models before it saw a battery case.
 
+Result (2026-12-26, 9ea3f19, 40 runs each): 31 of 33 settings right, none wrong, 2 unknown; all three drop lists hold (18 settings). Main change
+right in 2 of 3 and wrong in 1 (TJU): three leading changes had one seed each and could not be told apart, but the report named one flatly. It used
+no tokens and 23 minutes in all against 31. So the tool is about as good as plain Claude Code and not better, and it was surer than its runs allowed.
+
+**Decision:** the test that counts is not run for this question. There is no gap to show on models like these. `takeapart` is not added to the plugin.
+
 **The rule for the test that counts** is written here before it runs, on cases that no pilot used.
