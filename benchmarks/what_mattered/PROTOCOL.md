@@ -99,3 +99,20 @@ alone: 0.2 of 3.8 in MIT. Overlap finds 2.0 of those 3.8, but does no better tha
 **Luck:** if no two changes had any effect on each other, 0.4 of the 169 pairs would be called clear on average, and 2 or fewer in 95% of the cases (4,000 draws, the
 seeds of a model changing sign together because its pairs share runs). 47 were seen. Without the correction for 169 tests luck alone gives about 9, against 66 seen. With
 five seeds these draws are rough.
+
+### Three leads from Gemini
+
+Gemini read the tables and named three things that the text above missed. Rules written before they were tried (2026-12-26). The leads were found
+in these same three models, so a pass is not a proof, but a failure counts.
+
+- **A. Activity instead of overlap.** How far a change moves the predictions (`shift_size`) says whether it can take part in a combination. The table has it from 10
+  seeds; a plan with 40 runs has one run per change. Two plans are added to `plan40.py`: largest product and largest sum of the two shifts, each from the
+  plan's own run against its own three runs of the final model. Judged at 10% as before and at the 20% that Gemini proposes, by the same bar (75% on average, 60%
+  in each model, 80% of the reports right). It is worth its predictions only if it also finds at least 10 points more than "largest alone", which needs none.
+- **B. Undo the quiet but active changes together.** All changes that lose less than 10% alone and move the predictions by at least 8 cycles, in one run. If more than
+  10% is lost beyond the sum of the singles, the group is made smaller step by step (delta debugging) until no part can be left out. This needs trainings that are not saved
+  (sets of three and more), without Claude. Tried with each of 5 seeds per model. It works if it ends at an important pair in at least 80% of the tries in which the
+  model has a backup pair, within the 40 runs.
+- **C. Error over batteries.** Verdicts that are at least 2 standard errors over batteries from the 10% line should hold on other batteries. All batteries of a model
+  are split in two halves 500 times; the verdict and its error come from one half and are checked on the other. It works if at least 95% of the clear ones hold, and at least
+  3 points more than of equally many verdicts picked only by their distance from the line, which needs no predictions per battery.
