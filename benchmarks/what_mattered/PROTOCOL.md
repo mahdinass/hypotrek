@@ -170,3 +170,20 @@ Rules written before these models were chosen or trained (2026-12-26). No Claude
 - **C holds** if at least 95% of the verdicts that are 2 standard errors over batteries from the line hold on the other half, and at least 3 points more than as many
   verdicts picked by distance from the line.
 - B is not tried again. The 10% line is reported too, and decides nothing.
+
+Result (2026-12-26): **both leads fail on new models, and so does part of what was found above.**
+
+- **Models:** HUST round 2 (12 settings, 66 pairs) and MIT round 2 (9 settings, 36 pairs), 760 trainings. No TJU round fits: rounds 2 and 3 train on the validation batteries, round 4
+  differs in 5 settings only. Both models retrain to the error that was handed in. The choice followed the rule, but was made by a reader who had seen these models' reports before.
+- **A fails.** At the 20% line the largest product of the shifts finds 59% (HUST 27%, MIT 92%; bar 75%) and 57% of its reports are right (bar 80%). "Largest effects alone first" finds 71%. HUST
+  has a single pair that large, so its figure is about one pair. At 10% it is 68% against 78%.
+- **C fails.** Of the verdicts at least 2 standard errors over batteries from the line, 83.2% hold on the other half (bar 95%), 7.4 points more than as many picked by distance from the line, and
+  only 1.0 point more than as many picked by the error over seeds (82.2%). 16% of the verdicts are that clear. Of all verdicts 70.8% hold.
+- **Combinations: there, but tied to the batteries they were measured on.** 28 of 102 pairs are clear on validation (luck alone: 0.2). On the unseen batteries only 13 of them are clear too, 7 of those
+  the same way, and the rank correlation over all pairs is -0.05 (HUST -0.06, MIT 0.10). The largest, baseline with windows in MIT, goes from -54% to -17%. In the first three models 32 of 34
+  went the same way. The statement above that combinations are real holds for the batteries measured. That they hold for other batteries is not shown in general.
+- **Single changes too:** "matters or not" comes out the same on the unseen batteries for 12 of 21 changes, against 29 of 33 in the first three models. Of the 19 verdicts that were clear over
+  seeds, 11 hold.
+
+What is left over all five models: a verdict about which change mattered, measured on one set of validation batteries, turns on other batteries in 13 of 54 cases, and repeating
+seeds does not show which. The error over batteries does not mark them reliably either. The tables are not in the repository.
