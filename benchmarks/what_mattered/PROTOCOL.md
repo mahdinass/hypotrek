@@ -36,4 +36,10 @@ no tokens and 23 minutes in all against 31. So the tool is about as good as plai
 
 **Decision:** the test that counts is not run for this question. There is no gap to show on models like these. `takeapart` is not added to the plugin.
 
+**Do the reports match the runs?** (2026-12-26, no new runs) One reader, not blind to the arm, compared 33 earlier reports with their logs: the pilot's 3, and
+from `../real_project` 12 plain, 6 fresh and 12 with HypoTrek. Of about 1,240 statements that could be checked, 28 were wrong (2%), and the share was the
+same with HypoTrek (12 of about 578) as without (16 of about 662). 19 of the 33 reports had at least one, and in 9 it touched a conclusion. None
+changed which recipe was handed in. The most common serious kind, in both arms, was to give one setting the whole difference between two runs that differ in
+more than that setting. A run that was never made was claimed once. So HypoTrek does not make the reports more reliable as it is.
+
 **The rule for the test that counts** is written here before it runs, on cases that no pilot used.
