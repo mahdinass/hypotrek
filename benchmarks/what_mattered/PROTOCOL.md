@@ -66,3 +66,18 @@ leads and not a test. Results (2026-12-26):
 - **Plain Claude Code** named none of the pairs. Two of its reports say in general that effects do not add up. It was asked only about the overall error.
 
 Limits: three models, one task, and the two sets of batteries share the same training runs.
+
+### Are 40 runs enough to find the important pairs?
+
+Written before the plans were tried (2026-12-26). The table of pairs had been seen by then, so the plans are not blind, and a pass here would still
+need new models. No new trainings: every plan draws its runs from the saved ones (`plan40.py`).
+
+- **Budget:** 40 runs per model. The final model 3 times, the first model once, every change alone once, and the rest on pairs, one run each: 27 of 36
+  pairs in HUST, 23 of 78 in MIT, 25 of 55 in TJU.
+- **Important:** a combination effect of at least 10% of the whole improvement in the seeds that the plan did not draw, for a pair marked clear above.
+- **Found:** the plan ran the pair, and its own runs show an effect of at least 10%.
+- **Plans:** random pairs; the changes with the largest effects alone first; the changes with the smallest effects first; the pairs whose shifts overlap
+  most; and one that learns as it goes: every change in one pair first, then the changes whose pairs surprised most so far.
+- **Enough:** a plan finds at least 75% of the important pairs on average over the three models and at least 60% in each, and at least 80% of what it
+  reports is important. To be worth building, it must also find at least 15 points more than random pairs on average, and not less in any model.
+- Also reported: how many runs each plan would need for 75%, and how many clear pairs luck alone gives among 169.
