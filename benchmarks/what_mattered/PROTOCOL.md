@@ -43,3 +43,26 @@ changed which recipe was handed in. The most common serious kind, in both arms, 
 more than that setting. A run that was never made was claimed once. So HypoTrek does not make the reports more reliable as it is.
 
 **The rule for the test that counts** is written here before it runs, on cases that no pilot used.
+
+## What do the changes do to the batteries?
+
+Mahdi's own idea, not tested above: a cause map that says what to log, and a layer of data that shows which changes and combinations cause which kind of
+effect. Looked at on the three pilot models without any Claude session (`rerun.py`, `behaviour.py`, `patterns.py`): each of the 33 changes taken out with
+10 seeds, all 169 pairs with 5, every prediction kept, measured on the validation batteries and on as many that no session ever saw. The saved
+predictions had one seed for most changes and no pair, so the versions were trained again. No rule was written beforehand, so this is a search for
+leads and not a test. Results (2026-12-26):
+
+- **Combinations are real.** 47 of 169 pairs have a clear effect together that the two alone do not show (5% false discoveries, over 5% of the whole
+  improvement). 34 of them are clear on the unseen batteries too, and 32 of those go the same way. Example: in MIT, `epochs` and `scale_target` cost 1%
+  and 9% of the improvement alone, and 48% together. The group removals made before hid this, as they held only changes that do nothing.
+- **Moving the same batteries does not show them.** Overlap of the shifts finds the clear pairs no better than luck on validation (AUC 0.48) and hardly on
+  unseen batteries (0.61). Pairs with an overlap over 0.7 are more often clear (5 of 10, 7 of 9), but nearly all clear pairs have less.
+- **Worst batteries or the rest: mostly noise.** The split repeats between seeds, but not between sets of batteries (rank correlation -0.06). Only dropout
+  in TJU clearly saves the worst batteries on both.
+- **Similar changes, similar marks: only three of eleven kinds.** Scaling the target, averaging networks and weighting batteries equally leave the same mark in
+  all three models, in the spread between seeds or the mean prediction. Without those three kinds nothing is left that differs from luck.
+- **Verdicts depend on the batteries.** 4 of the 33 answers that pilot 1 counted as right turn on unseen batteries. All 4 were unclear once the luck in which
+  batteries were drawn was counted, which needs predictions per battery. The 14 that stayed clear all hold.
+- **Plain Claude Code** named none of the pairs. Two of its reports say in general that effects do not add up. It was asked only about the overall error.
+
+Limits: three models, one task, and the two sets of batteries share the same training runs.

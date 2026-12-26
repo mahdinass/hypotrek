@@ -54,6 +54,9 @@ class Case:
                 runs = [np.load(f) for f in files]
                 self.p[name] = np.stack([r["predicted"] for r in runs]).astype(float)
                 self.val_error[name] = [float(r["val_error"]) for r in runs]
+        # Runs that another machine made, as rerun.py wrote them to errors.csv: only their overall errors are here.
+        other = folder / "other_errors.csv"
+        self.other = pd.read_csv(other) if other.exists() else None
         self.settings = [k for k, v in self.names.items() if len(v) == 1]
         self.parts = {}
         for part in ("val", "hidden"):
@@ -73,6 +76,13 @@ class Case:
         return (self.p[name][seeds] @ w).mean(0) - (
             self.p["final"][seeds if base is None else base] @ w
         ).mean(0)
+
+    def overall(self, name: str, part: str, n: int, other: bool) -> np.ndarray:
+        """The overall error of the first n seeds, all from the same machine."""
+        if other:
+            t = self.other[self.other["undone"] == name].sort_values("seed")
+            return t[part].to_numpy()[:n]
+        return self.off(name, part)[:n].mean(1)
 
 
 def paired(a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
@@ -156,9 +166,12 @@ def cosine(a: np.ndarray, b: np.ndarray) -> float:
 
 def pair(c: Case, a: str, b: str) -> dict | None:
     name = "+".join(sorted((a, b)))
-    if name not in c.p:
+    other = c.other is not None and name in set(c.other["undone"])
+    if not other and name not in c.p:
         return None
-    n = len(c.p[name])
+    n = int((c.other["undone"] == name).sum()) if other else len(c.p[name])
+    if n < 3:
+        return None
     out = {"model": c.lab, "a": a, "b": b, "seeds": n}
     # Overlap from seeds that the interaction does not use, and each change against its own half of the final runs.
     late, mid, last = slice(5, 10), slice(5, 7), slice(7, 10)
@@ -166,7 +179,7 @@ def pair(c: Case, a: str, b: str) -> dict | None:
         x, y = c.shift(a, part, late, mid), c.shift(b, part, late, last)
         out[f"overlap_{part}"], out[f"overlap_centred_{part}"] = cosine(x, y), float(np.corrcoef(x, y)[0, 1])
         whole = c.off("start", part).mean() - c.off("final", part).mean()
-        e = {k: c.off(k, part)[:n].mean(1) for k in ("final", a, b, name)}
+        e = {k: c.overall(k, part, n, other) for k in ("final", a, b, name)}
         d = (e[name] - e[a] - e[b] + e["final"]) / whole
         out[f"interaction_{part}"], out[f"interaction_{part}_se"] = d.mean(), d.std(ddof=1) / math.sqrt(n)
         for k, v in (("loss_a", a), ("loss_b", b), ("loss_both", name)):

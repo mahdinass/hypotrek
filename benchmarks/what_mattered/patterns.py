@@ -73,7 +73,10 @@ def main() -> None:
     print(f"## Do the marks return on other batteries? {len(val)} changes")
     pv, ph = profile(val), profile(hid)
     for k in pv:
-        each = [spearman(pv[k][val["model"] == m], ph[k][val["model"] == m]) for m in val["model"].unique()]
+        each = [
+            spearman(pv[k].to_numpy()[val["model"] == m], ph[k].to_numpy()[val["model"] == m])
+            for m in val["model"].unique()
+        ]
         same = (np.sign(pv[k]) == np.sign(ph[k])).mean()
         print(
             f"{k:16s} rank correlation {spearman(pv[k], ph[k]):+.2f}, by model {np.round(each, 2)}, same sign {same:.0%}"
@@ -91,6 +94,28 @@ def main() -> None:
     print(
         f"tail or body: clear when the batteries are drawn again (|z|>2): {(zb.abs() > 2).sum()} of {len(zb)}"
     )
+
+    print(
+        "\n## Does the verdict itself hold on other batteries? The line is a tenth of the whole improvement on each set"
+    )
+    lv, lh = (x["loss"] - x["whole"] / 10 for x in (val, hid))
+    same = (lv > 0) == (lh > 0)
+    far = lh.abs() > 2 * hid["loss_se"]
+    print(
+        f"matters or not: the same verdict in {same.sum()} of {len(same)}; a clearly different one in {(~same & far).sum()}"
+    )
+    over_seeds = lv.abs() > 2 * val["loss_se"]
+    over_batteries = lv.abs() > 2 * np.hypot(val["loss_battery_se"], val["loss_se"])
+    for name, x in (("over seeds", over_seeds), ("over seeds and batteries", over_batteries)):
+        print(
+            f"  clear {name} on val: {x.sum()}, same verdict on hidden {(x & same).sum()}; not clear {(~x).sum()}, same {(~x & same).sum()}"
+        )
+    for i in np.nonzero(~same.to_numpy())[0]:
+        a, b = val.iloc[i], hid.iloc[i]
+        print(
+            f"  {a['model']} {a['without']}: {a['loss'] / a['whole']:+.0%} on val (seeds {a['loss_se'] / a['whole']:.0%}, batteries "
+            f"{a['loss_battery_se'] / a['whole']:.0%}), {b['loss'] / b['whole']:+.0%} on hidden"
+        )
 
     print("\n## Do similar changes leave similar marks in other models?")
     for name, prof in (("val", pv), ("hidden", ph)):
