@@ -34,7 +34,9 @@ def one(case: Path, tables: Path, recipe: dict, seed: int, to: Path) -> str:
         return ""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
-        shutil.copy(case / "train.py", work)
+        shutil.copytree(
+            case, work, dirs_exist_ok=True, ignore=shutil.ignore_patterns("runs", "data", "*.csv")
+        )
         shutil.copytree(tables, work / "data")
         (work / "r.json").write_text(json.dumps(recipe), encoding="utf-8")
         command = [sys.executable, "train.py", "--recipe", "r.json", "--seed", str(seed)]
@@ -52,6 +54,19 @@ def one(case: Path, tables: Path, recipe: dict, seed: int, to: Path) -> str:
     return ""
 
 
+def take(source: Path, cases: Path) -> None:
+    """The project that a session handed in, without its data, history and notes, in the form that is read here."""
+    case = cases / source.name
+    if case.exists():
+        return
+    grade.build(source, case)
+    shutil.rmtree(case / "data")
+    for name in ("start", "final"):
+        (case / "recipes" / f"{name}.json").replace(case / f"{name}.json")
+    (case / "recipes").rmdir()
+    (case / "groups.json").write_text("[]", encoding="utf-8")
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("cases", type=Path)
@@ -59,8 +74,13 @@ def main() -> None:
     p.add_argument("--seeds", type=int, default=10)
     p.add_argument("--pairs", type=int, default=0, help="seeds for every pair of changes")
     p.add_argument("--parallel", type=int, default=4)
+    p.add_argument(
+        "--take", default="", help="finished projects to make cases of first: DIR/HUST-r2-plain,DIR/..."
+    )
     p.add_argument("--only", default="", help="the models to train, such as TJU,MIT")
     a = p.parse_args()
+    for source in filter(None, a.take.split(",")):
+        take(Path(source).resolve(), a.cases.resolve())
     jobs = []
     for case in sorted(x for x in a.cases.resolve().iterdir() if x.is_dir()):
         lab, round_ = case.name.split("-")[0], int(case.name.split("-r")[1].split("-")[0])

@@ -40,7 +40,7 @@ class Case:
     """All runs of one model. ``p[name]`` holds the predictions, a row per seed."""
 
     def __init__(self, folder: Path) -> None:
-        self.lab = folder.name.split("-")[0]
+        self.lab = "-".join(folder.name.split("-")[:2]).removesuffix("-r1")
         self.truth = pd.read_csv(folder / "truth.csv")
         self.y = self.truth["cycles_left"].to_numpy(float)
         self.longest = pd.read_csv(folder / "tables" / "train.csv")["cycles_left"].max()

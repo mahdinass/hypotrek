@@ -116,3 +116,57 @@ in these same three models, so a pass is not a proof, but a failure counts.
 - **C. Error over batteries.** Verdicts that are at least 2 standard errors over batteries from the 10% line should hold on other batteries. All batteries of a model
   are split in two halves 500 times; the verdict and its error come from one half and are checked on the other. It works if at least 95% of the clear ones hold, and at least
   3 points more than of equally many verdicts picked only by their distance from the line, which needs no predictions per battery.
+
+Result (2026-12-26): **A passes only at the 20% line, B fails, C misses its bar by half a point but is the most useful of the three.**
+
+**A. Activity, measured from the plan's own single run.** Important pairs found, average (HUST, MIT, TJU), and the share of reports that are important:
+
+| Plan | At 10% | Right | At 20% | Right |
+|---|---|---|---|---|
+| Random pairs | 45% (69, 25, 41) | 64% | 45% (67, 30, 39) | 81% |
+| Largest effects alone first | 74% (87, 49, 85) | 67% | 59% (85, 7, 86) | 76% |
+| Largest product of the shifts | 78% (84, 57, 93) | 69% | **78% (82, 66, 86)** | **86%** |
+| Largest sum of the shifts | 79% (83, 62, 93) | 69% | 72% (81, 50, 86) | 87% |
+
+- At 10% both fail: too few reports are right, and they find only 4 to 5 points more than "largest alone".
+- At 20% the product passes every part of the bar, 19 points over "largest alone". All of that lead comes from MIT, where only 2 pairs are that large; in HUST and TJU
+  it is no better. The 20% line was also chosen after the tables had been read. So this is a lead that needs new models, not a result.
+- Leaving out changes that move the predictions by less than 8 cycles, judged from one run, keeps 86%, 60% and 81% of the pairs (HUST, MIT, TJU) and 96%, 92% and 100% of the
+  important ones at 10%. That is about a quarter fewer pairs, not the 40% that the averages over 10 seeds suggest.
+
+**B. The quiet but active changes together** (`together.py`, sets of three and more trained for this). It ended at a real backup pair in 6 of the 10 tries in models that have one
+(HUST 4 of 5, MIT 2 of 5); 8 were needed.
+
+- In 3 of the 5 MIT tries the group of seven held two or three real backup pairs and still lost no more than the sum of its singles (-0.4% to -1.9%). One of them,
+  epochs with scale_target, costs about half of the improvement when undone alone. So an undone group that looks harmless does not show that its parts are.
+- In TJU, which has no backup pair, 2 of 5 tries ended at the same set of three (n_models, smooth, weight_decay). The third seed with that same starting group
+  showed nothing. Whether that set is real was not checked.
+- Where it works it is cheap: 4 runs in HUST, 5 and 10 in MIT.
+
+**C. Error over batteries** (`holds.py`):
+
+| Verdicts | Share of all | Hold on the other half |
+|---|---|---|
+| All | 100% | 83.6% |
+| At least 2 standard errors over batteries from the line | 32% | **94.5%** (HUST 92.1, MIT 95.5, TJU 94.6) |
+| As many, picked by distance from the line | 32% | 82.0% |
+| As many, picked by the error over seeds | 32% | 86.8% |
+| At least 2 standard errors over seeds from the line | 91% | 85.6% |
+
+The bar was 95%, so by the letter it fails. The second part passes clearly, 12.5 points over distance from the line. Repeating seeds, which is the usual check, calls 91% of the verdicts clear, and one in seven
+of those turns on other batteries. The price is that two thirds of the verdicts are left open with half of the batteries. The check on the other half is itself noisy, so 94.5% is
+on the low side if anything.
+
+### The same leads on three models that nobody has looked at
+
+Rules written before these models were chosen or trained (2026-12-26). No Claude sessions: finished projects from the counted test, retrained with changes undone.
+
+- **Models:** one per lab (HUST, MIT, TJU), from the sessions with plain Claude Code. The first round after round 1, in order, whose final model does not train on the validation
+  batteries and differs from its first model in 7 to 14 settings that can be undone one by one. The choice is made from the recipes, before any error is seen.
+- **Trainings:** as before, 10 seeds for the first model, the final model and each single change, 5 for each pair (`rerun.py`), then `behaviour.py`, `patterns.py`, `plan40.py` and `holds.py`
+  unchanged.
+- **A holds** if the largest product of the shifts meets the same bar at the 20% line: 75% of the important pairs on average, 60% in each model that has any, 80% of the reports right,
+  and at least 10 points more than "largest effects alone first". If fewer than two of the models have a pair that large, the check says nothing.
+- **C holds** if at least 95% of the verdicts that are 2 standard errors over batteries from the line hold on the other half, and at least 3 points more than as many
+  verdicts picked by distance from the line.
+- B is not tried again. The 10% line is reported too, and decides nothing.
