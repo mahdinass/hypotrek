@@ -19,6 +19,13 @@ right either way. This says what the changes do on these batteries, not on other
 **Pilot 1**: HUST-r1, MIT-r1 and TJU-r1, plain Claude Code only, 3 sessions. If it already answers nearly everything rightly, a tool has nothing to add to
 the answers, and at most to their price, and the plan changes.
 
+Result (2026-12-26, c99b356, claude-sonnet-5-5): plain Claude Code answered all 33 settings rightly, none wrong and none unknown, and all
+three of its drop lists hold (15 settings). It named the main change in 1 of 3; in MIT "unknown" was honest, as two settings tie, and in TJU
+more seeds would have shown it. It put each setting back alone, spent extra seeds on the close ones and then tested a group, which is what
+the tool below does. One right answer (HUST, `cycle`) counts only because it lies within the margin. So on these cases there is no gap in the
+answers for a tool to fill. In the first battery test, where Claude had to search and explain within the same runs, it concluded 0.6 per session.
+Three cases, all with settings by name in a recipe, and mostly little luck between seeds.
+
 **The tool alone** (`tool.py`, no Claude): `hypotrek.takeapart` answers the same question on the pilot's cases with the same 40 runs. It
 undoes each change once, then puts every further run where most is still open, and undoes together everything that seems to do nothing.
 Its design was fixed on invented models before it saw a battery case.
